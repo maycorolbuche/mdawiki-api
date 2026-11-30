@@ -1,0 +1,255 @@
+<?php
+declare(strict_types=1);
+
+namespace MDAWiki;
+
+final class NormalizedTemplateMigration
+{
+    private const BLOCK = '~(?:<!--.*?-->|<nowiki\b[^>]*>.*?</nowiki\s*>|<pre\b[^>]*>.*?</pre\s*>|<code\b[^>]*>.*?</code\s*>)(*SKIP)(*F)|(?<!\{)\{\{\s*(Especialidade\s+Obsoleta|Especialidade|Biografia)\s*(?::([^{}]*))?\}\}(?!\})~isu';
+
+    private const ORIGINS = [
+        'divisao norte americana' => 'Divisão Norte-Americana',
+        'divisao do norte do americana' => 'Divisão Norte-Americana',
+        'divisao sul americana' => 'Divisão Sul-Americana',
+        'divisao do sul do pacifico' => 'Divisão Sul do Pacífico',
+        'divisao do sul do pacific' => 'Divisão Sul do Pacífico',
+        'divisao sul do pacifico' => 'Divisão Sul do Pacífico',
+        'divisao centro leste africana' => 'Divisão Centro-Leste Africana',
+    ];
+
+    public static function run(Database $db, array $config, bool $apply): int
+    {
+        $db->rows('SELECT template, meta FROM page_templates LIMIT 0');
+        $db->rows('SELECT templates FROM page_revisions LIMIT 0');
+        $config['normalized_editor'] = true;
+        $config['normalized_read_only'] = true;
+        $pages = new NormalizedPages($db, new Accounts($db, new Session(), $config, static fn () => null), new WikiRenderer($db, $config));
+        $store = new PageTemplates($db);
+        $cursor = $changed = $revisions = $failed = 0;
+        $limit = (int) $db->one("SELECT COALESCE(MAX(id), 0) AS id FROM pages")['id'];
+        while ($rows = $db->rows("SELECT id, slug FROM pages WHERE id > ? AND id <= ? AND kind NOT IN ('image', 'system')
+            ORDER BY id LIMIT 100", [$cursor, $limit])) {
+            foreach ($rows as $row) {
+                $cursor = (int) $row['id'];
+                try {
+                    if ($apply) $db->pdo->beginTransaction();
+                    $page = $db->one('SELECT source FROM pages WHERE id = ?' . ($apply ? ' FOR UPDATE' : ''), [$cursor]);
+                    if ($page === null) {
+                        if ($apply) $db->pdo->commit();
+                        continue;
+                    }
+                    $source = $page['source'] ?? '';
+                    $current = $store->load($cursor);
+                    [$clean, $templates] = self::extract($source, $current);
+                    $update = $clean !== $source;
+                    $history = self::migrateRevisions($db, $cursor, $apply);
+                    if ($apply && $update) {
+                        $store->save($cursor, $current, $templates);
+                        $db->run('UPDATE pages SET source = ? WHERE id = ?', [$clean, $cursor]);
+                        $pages->rebuildCache($row['slug']);
+                    }
+                    if ($apply) $db->pdo->commit();
+                    $changed += (int) $update;
+                    $revisions += $history;
+                } catch (\Throwable $error) {
+                    if ($apply && $db->pdo->inTransaction()) $db->pdo->rollBack();
+                    $failed++;
+                    fwrite(STDERR, "Página {$row['slug']} (#$cursor): {$error->getMessage()}" . PHP_EOL);
+                }
+            }
+        }
+        $mode = $apply ? 'Aplicação' : 'Simulação';
+        fwrite(STDOUT, "$mode: $changed páginas e $revisions revisões, $failed falhas." . PHP_EOL);
+        return $failed;
+    }
+
+    private static function migrateRevisions(Database $db, int $pageId, bool $apply): int
+    {
+        $cursor = $count = 0;
+        while ($rows = $db->rows('SELECT id, revision_number, source, templates FROM page_revisions
+            WHERE page_id = ? AND id > ? ORDER BY id LIMIT 100', [$pageId, $cursor])) {
+            foreach ($rows as $row) {
+                $cursor = (int) $row['id'];
+                $source = $row['source'] ?? '';
+                try {
+                    $current = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
+                    [$clean, $templates] = self::extract($source, $current);
+                    if ($clean === $source) continue;
+                    if ($apply) {
+                        $db->run('UPDATE page_revisions SET source = ?, templates = ? WHERE id = ?',
+                            [$clean, PageTemplates::json($templates), $cursor]);
+                    }
+                    $count++;
+                } catch (\Throwable $error) {
+                    throw new \RuntimeException("Revisão {$row['revision_number']}: {$error->getMessage()}", 0, $error);
+                }
+            }
+        }
+        return $count;
+    }
+
+    public static function extract(string $source, array $current): array
+    {
+        $converted = [];
+        $obsolete = false;
+        $clean = preg_replace_callback(self::BLOCK, static function (array $match) use (&$converted, &$obsolete): string {
+            $name = mb_strtolower(preg_replace('~\s+~u', ' ', $match[1]));
+            if ($name === 'especialidade obsoleta') {
+                // Standalone notices intentionally become an empty pathfinder template.
+                $obsolete = true;
+                return '';
+            }
+
+            $fields = self::fields($match[2] ?? '');
+            if ($name === 'biografia') {
+                $type = 'person';
+                $meta = self::person($fields);
+            } else {
+                $club = strtoupper(self::scalar($fields, 'clube'));
+                $type = match ($club) {
+                    '', 'DBV' => 'pathfinder_honor',
+                    'AVT' => 'adventurer_honor',
+                    default => throw new \RuntimeException("Clube de especialidade desconhecido: $club."),
+                };
+                $meta = self::honor($fields, $type);
+            }
+            if (isset($converted[$type])) throw new \RuntimeException("Mais de um template legado do tipo $type.");
+            $converted[$type] = ['template' => $type, 'meta' => $meta];
+            return '';
+        }, $source);
+        if ($clean === null) throw new \RuntimeException('Não foi possível ler a marcação de templates.');
+        if ($clean === $source) return [$source, $current];
+
+        if ($obsolete) {
+            $honors = array_intersect_key($converted, array_flip(['pathfinder_honor', 'adventurer_honor']));
+            if (count($honors) > 1) throw new \RuntimeException('Aviso de obsolescência com dois clubes na mesma versão.');
+            $type = array_key_first($honors) ?? 'pathfinder_honor';
+            $converted[$type] ??= ['template' => $type, 'meta' => []];
+            $converted[$type]['meta']['is_obsolete'] = true;
+        }
+        $combined = array_column(PageTemplates::validate($current, stored: true), null, 'template');
+        foreach (PageTemplates::validate(array_values($converted)) as $template) {
+            $type = $template['template'];
+            if (isset($combined[$type]) && $combined[$type] !== $template) {
+                throw new \RuntimeException("O template $type já existe com dados diferentes.");
+            }
+            $combined[$type] = $template;
+        }
+        return [$clean, PageTemplates::validate(array_values($combined), stored: true)];
+    }
+
+    private static function fields(string $source): array
+    {
+        $fields = [];
+        // Keep pipes inside labeled wiki links together.
+        $parts = preg_split('~\[\[[^\]]*\]\](*SKIP)(*F)|\|~u', $source);
+        foreach ($parts as $part) {
+            if (trim($part) === '') continue;
+            $pair = explode('=', $part, 2);
+            if (count($pair) !== 2) throw new \RuntimeException('Parâmetro legado sem sinal de igual.');
+            $key = str_replace('_', ' ', Database::id(trim($pair[0])));
+            $fields[$key][] = trim($pair[1]);
+        }
+        return $fields;
+    }
+
+    private static function scalar(array $fields, string $key): string
+    {
+        $values = array_values(array_unique($fields[$key] ?? []));
+        if (count($values) > 1) throw new \RuntimeException("Valores conflitantes para $key.");
+        return $values[0] ?? '';
+    }
+
+    private static function checkFields(array $fields, array $known): void
+    {
+        $unknown = array_diff(array_keys($fields), $known);
+        if ($unknown !== []) throw new \RuntimeException('Parâmetros sem mapeamento: ' . implode(', ', $unknown));
+    }
+
+    private static function honor(array $fields, string $type): array
+    {
+        self::checkFields($fields, ['clube', 'area', 'cod', 'icone', 'nivel', 'ano', 'origem', 'cores']);
+        $area = strtoupper(self::scalar($fields, 'area'));
+        $colors = strtoupper(self::scalar($fields, 'cores'));
+        $master = $type === 'pathfinder_honor' && $area === 'ME';
+        if ($master && $colors === '') throw new \RuntimeException('Mestrado sem Cores para identificar a área.');
+        if (!$master && $colors !== '' && $colors !== $area) {
+            throw new \RuntimeException('Paleta legada diferente da área.');
+        }
+        $meta = ['area_code' => $master ? $colors : $area, 'code' => self::scalar($fields, 'cod'),
+            'icon' => self::scalar($fields, 'icone')];
+        if ($meta['code'] === '-') $meta['code'] = '';
+        if ($type === 'adventurer_honor') {
+            foreach (['nivel', 'ano', 'origem'] as $key) {
+                if (self::scalar($fields, $key) !== '') throw new \RuntimeException("Campo $key sem destino em Aventureiros.");
+            }
+            return $meta;
+        }
+        $origin = self::scalar($fields, 'origem');
+        $meta['origin_institution'] = match ($origin) {
+            '-', '' => '',
+            default => self::ORIGINS[str_replace('_', ' ', Database::id($origin))] ?? $origin,
+        };
+        if (strcasecmp($origin, 'SDf') === 0) throw new \RuntimeException('Instituição de origem SDf requer revisão.');
+        $meta['level'] = self::scalar($fields, 'nivel');
+        $meta['year'] = self::scalar($fields, 'ano');
+        $meta['master'] = $master;
+        foreach (['code', 'level', 'year'] as $key) {
+            if ($meta[$key] === '-') $meta[$key] = '';
+        }
+        return $meta;
+    }
+
+    private static function person(array $fields): array
+    {
+        self::checkFields($fields, ['nome', 'foto', 'nascimento', 'morte', 'feitos', 'cargo', 'mandato', 'antecessor', 'sucessor']);
+        $lists = [];
+        foreach (['cargo', 'mandato', 'antecessor', 'sucessor'] as $key) {
+            $lists[$key] = array_map('trim', preg_split('~\[\[[^\]]*\]\](*SKIP)(*F)|,~u', implode(',', $fields[$key] ?? [])));
+        }
+        $positions = [];
+        for ($i = 0; $i < max(array_map('count', $lists)); $i++) {
+            $values = array_map(static fn (array $items): string => $items[$i] ?? '', $lists);
+            if (!array_filter($values, static fn (string $value): bool => $value !== '')) continue;
+            if ($values['cargo'] === '') throw new \RuntimeException('Mandato, antecessor ou sucessor sem cargo correspondente.');
+            [$start, $end] = self::term($values['mandato']);
+            $positions[] = ['title' => $values['cargo'], 'start_date' => $start, 'end_date' => $end,
+                'predecessor' => self::personLink($values['antecessor']),
+                'successor' => self::personLink($values['sucessor'])];
+        }
+        return ['photo' => self::scalar($fields, 'foto'), 'birth_date' => self::date(self::scalar($fields, 'nascimento')),
+            'death_date' => self::date(self::scalar($fields, 'morte')), 'positions' => $positions];
+    }
+
+    private static function personLink(string $value): string
+    {
+        if (preg_match('~^\[\[([^\]|]+)\]\]$~u', $value, $match)) return trim($match[1]);
+        if (str_contains($value, '|') || str_contains($value, '[[')) throw new \RuntimeException('Link biográfico com texto ou destino separado.');
+        return $value;
+    }
+
+    private static function term(string $value): array
+    {
+        $parts = preg_split('~\s+(?:a|até)\s+|\s*[–—]\s*|\s+-\s+|(?<=\d{4})-(?=\d{4}$|atual$)~iu', $value, 2);
+        $end = trim($parts[1] ?? '');
+        return [self::date(trim($parts[0])), strcasecmp($end, 'atual') === 0 ? '' : self::date($end)];
+    }
+
+    private static function date(string $value): string
+    {
+        if ($value === '' || $value === '-') return '';
+        if (preg_match('~^\d{4}(?:-\d{2}(?:-\d{2})?)?$~D', $value)) return $value;
+        if (preg_match('~^(\d{1,2})/(\d{1,2})/(\d{4})$~D', $value, $m)) {
+            return sprintf('%s-%02d-%02d', $m[3], $m[2], $m[1]);
+        }
+        if (preg_match('~^(\d{1,2})/(\d{4})$~D', $value, $m)) return sprintf('%s-%02d', $m[2], $m[1]);
+        $months = array_flip(['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho',
+            'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']);
+        $normalized = str_replace('_', ' ', Database::id($value));
+        if (preg_match('~^(?:(\d{1,2}) de )?([a-z]+) de (\d{4})$~D', $normalized, $m) && isset($months[$m[2]])) {
+            $date = sprintf('%s-%02d', $m[3], $months[$m[2]] + 1);
+            return $m[1] === '' ? $date : $date . sprintf('-%02d', $m[1]);
+        }
+        throw new \RuntimeException("Data legada sem conversão segura: $value.");
+    }
+}

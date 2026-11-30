@@ -46,3 +46,16 @@ A saída informa o progresso e identifica as páginas com falha. O comando conti
 Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration reaproveita o índice anterior como `page_markup_index`, usado pelo reprocessamento quando uma imagem é cadastrada. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
 
 A migration altera apenas a estrutura. Os códigos legados presentes em páginas e revisões continuam no texto e continuam sendo renderizados. A conversão do acervo será tratada em uma etapa própria. Desambiguação, Mais Links, Referências e os demais templates seguem o fluxo legado.
+
+### Migrar templates legados
+
+Com a migration 004 aplicada, execute na raiz da API com a conexão configurada para o banco normalizado:
+
+```bash
+php bin/migrate-page-templates.php
+php bin/migrate-page-templates.php --apply
+```
+
+O primeiro comando simula e lista conflitos. Depois de conferir a saída e fazer backup, use `--apply` para gravar. O comando migra especialidades de Desbravadores e Aventureiros, biografias e avisos de obsolescência. As versões históricas recebem os próprios dados e preservam suas datas, autores e números. Os demais templates ficam no corpo original.
+
+A migração processa página e histórico na mesma transação, reprocessa o HTML da página atual e pode ser repetida. Casos como campos desconhecidos, datas sem conversão segura ou dois clubes para um mesmo aviso são reportados e preservados no legado. Um mandato terminado em `atual` fica sem data de fim. Os campos legados `Nome` e `Feitos` não fazem parte da nova ficha. Um aviso avulso vira uma ficha vazia de Desbravadores marcada como obsoleta.
