@@ -548,6 +548,16 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
+foreach (['sample' => 'Sample', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
+    $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
+        'source' => 'Prévia da biografia',
+        'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
+    ], $csrf);
+    check($imagePreview->status === 200
+        && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
+        && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
+        'A prévia deve usar a rota de imagens para fotos cadastradas ou ausentes.');
+}
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
 $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
