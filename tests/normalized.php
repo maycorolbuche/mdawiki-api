@@ -654,6 +654,32 @@ check(array_column($structured, 'template') === ['adventurer_honor', 'person']
     && $structured[0]['meta']['is_obsolete'] && $structured[0]['meta']['code'] === '5'
     && $structured[1]['meta']['birth_date'] === '1827-11-26'
     && $structured[1]['meta']['positions'][0]['end_date'] === '2003', 'Os dados legados devem ir para os templates estruturados.');
+[, $legacyDates] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Biografia:Nascimento=1º de junho de 1862|Morte=?|Cargo=Atual,Anterior,Primeiro|Mandato=1901-Atual,1871-1874 (1º mandato),Atual}}', []);
+$person = $legacyDates[0]['meta'];
+check($person['birth_date'] === '1862-06-01' && $person['death_date'] === ''
+    && array_column($person['positions'], 'start_date') === ['1901', '1871', '']
+    && array_column($person['positions'], 'end_date') === ['', '1874', ''],
+    'Datas ordinais, desconhecidas e mandatos em aberto devem ser migrados.');
+[, $legacyHonor] = MDAWiki\NormalizedTemplateMigration::extract(
+    "{{Especialidade:Area=AR|Nivele=2|Ano=1961\n Origem = Associação Geral}}", []);
+check($legacyHonor[0]['meta']['level'] === '2' && $legacyHonor[0]['meta']['year'] === '1961'
+    && $legacyHonor[0]['meta']['origin_institution'] === 'Associação Geral',
+    'Deve reconhecer o erro de grafia de Nível e a quebra de linha sem pipe.');
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Area=AR|Nivel=5}}', []);
+    throw new \LogicException('Nível fora da faixa deve interromper a migração.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), 'pathfinder_honor') && str_contains($error->getMessage(), '"level":"5"'),
+        'O diagnóstico deve incluir o tipo e o valor convertido.');
+}
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Biografia:Nascimento=Alonzo Jones}}', []);
+    throw new \LogicException('Data sem interpretação segura deve interromper a migração.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), 'Nascimento') && str_contains($error->getMessage(), 'Alonzo Jones'),
+        'O diagnóstico da data deve incluir o campo e o valor.');
+}
 [, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
 check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
     && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
