@@ -705,6 +705,17 @@ $reportedTemplateCases = [
     ['Luther-Warren', null, '{{Biografia:Crédito da imagem=Crédito: Centro de Pesquisa Adventista.|Nascimento=1864}}',
         ['birth_date' => '1864']],
 ];
+$reportedTemplateCases[] = ['Especialidade-de-Mamíferos', 12, '{{Especialidade:Nivel=100}}', ['level' => '']];
+$reportedTemplateCases[] = ['Especialidade-de-Mountain-Biking', 1, '{{Especialidade:Nivel=5}}', ['level' => '']];
+$reportedTemplateCases[] = ['Harry-Fenner', 12, '{{Biografia:Texto=Olá|Nascimento=1862}}', ['birth_date' => '1862']];
+[$collegeSource, $collegeTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    'Texto{{Biografia:Mandato=1874}}', [], 'Battle-Creek-College', 19);
+check($collegeSource === 'Texto' && $collegeTemplates === [], 'A revisão 19 da faculdade deve ficar sem ficha de pessoa.');
+[, $warrenTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Biografia:Cargo=Diretor|Mandato=Primeirio mandato}}', [], 'Luther-Warren', 8);
+$warrenPosition = $warrenTemplates[0]['meta']['positions'][0];
+check($warrenPosition['title'] === 'Diretor' && $warrenPosition['start_date'] === '' && $warrenPosition['end_date'] === '',
+    'O mandato inválido deve ficar em branco e o cargo deve ser preservado.');
 foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
     [$cleaned, $converted] = MDAWiki\NormalizedTemplateMigration::extract('Texto' . $source, [], $slug, $revision);
     check($cleaned === 'Texto' && array_intersect_assoc($expected, $converted[0]['meta']) === $expected,

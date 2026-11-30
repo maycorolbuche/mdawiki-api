@@ -100,6 +100,8 @@ final class NormalizedTemplateMigration
                 return '';
             }
 
+            if ($name === 'biografia' && $slug === 'Battle-Creek-College' && $revision === 19) return '';
+
             $parameters = $match[2] ?? '';
             if ($name === 'especialidade') {
                 // Some legacy honor lines start directly with a field instead of a pipe.
@@ -110,7 +112,7 @@ final class NormalizedTemplateMigration
             $fields = self::repairReportedFields($fields, $name, $slug, $revision);
             if ($name === 'biografia') {
                 $type = 'person';
-                $meta = self::person($fields);
+                $meta = self::person($fields, $slug, $revision);
             } else {
                 $club = strtoupper(self::scalar($fields, 'clube'));
                 $type = match ($club) {
@@ -194,14 +196,15 @@ final class NormalizedTemplateMigration
                     $value === 'Alonzo Jones' ? '1850' : $value, $fields['nascimento'] ?? []);
             }
             if ($slug === 'Battle-Creek-College' && $revision === 18) unset($fields['fundacao']);
+            if ($slug === 'Harry-Fenner' && $revision === 12) unset($fields['texto']);
             if ($slug === 'Luther-Warren') unset($fields['credito da imagem']);
             return $fields;
         }
 
         [$key, $invalid, $replacement] = match ([$slug, $revision]) {
             ['Especialidade-de-Fanfarra', 2] => ['area', null, 'AR'],
-            ['Especialidade-de-Mamíferos', 11] => ['nivel', '100', ''],
-            ['Especialidade-de-Mountain-Biking', null] => ['nivel', '5', ''],
+            ['Especialidade-de-Mamíferos', 11], ['Especialidade-de-Mamíferos', 12] => ['nivel', '100', ''],
+            ['Especialidade-de-Mountain-Biking', null], ['Especialidade-de-Mountain-Biking', 1] => ['nivel', '5', ''],
             ['Estudos-da-Natureza-aventureiros', 5] => ['cod', 'EN019', ''],
             default => [null, null, null],
         };
@@ -271,7 +274,7 @@ final class NormalizedTemplateMigration
         return $meta;
     }
 
-    private static function person(array $fields): array
+    private static function person(array $fields, string $slug, ?int $revision): array
     {
         self::checkFields($fields, ['nome', 'foto', 'nascimento', 'morte', 'feitos', 'cargo', 'mandato', 'antecessor', 'sucessor']);
         $lists = [];
@@ -284,7 +287,9 @@ final class NormalizedTemplateMigration
             if (!array_filter($values, static fn (string $value): bool => $value !== '')) continue;
             if ($values['cargo'] === '') throw new \RuntimeException('Mandato, antecessor ou sucessor sem cargo correspondente.');
             try {
-                [$start, $end] = self::term($values['mandato']);
+                $term = $values['mandato'];
+                if ($slug === 'Luther-Warren' && $revision === 8 && $term === 'Primeirio mandato') $term = '';
+                [$start, $end] = self::term($term);
             } catch (\RuntimeException $error) {
                 throw new \RuntimeException('Mandato do cargo ' . ($i + 1) . ': ' . $error->getMessage(), 0, $error);
             }
