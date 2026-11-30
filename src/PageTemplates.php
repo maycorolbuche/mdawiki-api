@@ -175,14 +175,14 @@ final class PageTemplates
             }
         }
         foreach ($meta['positions'] as $position) {
-            $html .= '<dl class="border-top pt-2 mb-2"><dt>Cargo:</dt><dd>' . self::escape($position['title']) . '</dd>';
+            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7">' . self::escape($position['title']) . '</dd>';
             $dates = array_filter([$position['start_date'], $position['end_date']]);
             if ($dates !== []) {
-                $html .= '<dt>Mandato:</dt><dd>' . implode(' a ', array_map(self::localizedDate(...), $dates)) . '</dd>';
+                $html .= '<dt class="col-5">Mandato:</dt><dd class="col-7">' . implode(' a ', array_map(self::localizedDate(...), $dates)) . '</dd>';
             }
             foreach (['predecessor' => 'Antecessor', 'successor' => 'Sucessor'] as $key => $label) {
                 if ($position[$key] !== '') {
-                    $html .= '<dt>' . $label . ':</dt><dd class="biography-person-link">'
+                    $html .= '<dt class="col-5">' . $label . ':</dt><dd class="biography-person-link">'
                         . self::escape($position[$key]) . '</dd>';
                 }
             }
