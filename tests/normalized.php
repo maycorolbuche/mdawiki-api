@@ -542,6 +542,7 @@ $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' =>
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
 $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
 check(str_contains($article['html'], '015') && str_contains($article['html'], 'Descontinuada')
+    && str_contains($article['html'], 'realidade dos aventureiros de nossa')
     && strpos($article['html'], 'Descontinuada') < strpos($article['html'], 'templ_especialidade_avt')
     && str_contains($article['html'], 'Cargo A'), 'Os templates devem ser publicados com o artigo.');
 $templateEditor = $auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data'];

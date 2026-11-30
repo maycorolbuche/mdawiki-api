@@ -149,7 +149,7 @@ final class PageTemplates
         }
         $honor = '{{Especialidade:' . implode('|', $values) . '}}';
         if (!$meta['is_obsolete']) return $honor;
-        $notice = '{{Especialidade Obsoleta:}}';
+        $notice = '{{Especialidade Obsoleta:Clube=' . ($type === 'adventurer_honor' ? 'AVT' : 'DBV') . '}}';
         return $notice . "\n" . $honor;
     }
 
