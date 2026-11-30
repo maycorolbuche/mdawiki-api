@@ -556,7 +556,8 @@ foreach (['sample' => 'Sample', 'Henry' => 'Henry'] as $photo => $expectedSlug) 
     check($imagePreview->status === 200
         && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
         && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
-        'A prévia deve usar a rota de imagens para fotos cadastradas ou ausentes.');
+        'A prévia deve usar a rota de imagens para ' . $photo . ' (' . $expectedSlug . '): '
+            . json_encode($imagePreview->body, JSON_UNESCAPED_SLASHES));
 }
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
