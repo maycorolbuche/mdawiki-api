@@ -28,11 +28,11 @@ final class NormalizedArticleHtml
         return $this->targets[$slug];
     }
 
-    public function decorate(string $html): array
+    public function decorate(string $html, bool $imageLinksOnly = false): array
     {
         $missing = [];
         $decorated = preg_replace_callback('~<a\b((?:"[^"]*"|\x27[^\x27]*\x27|[^>\x22\x27])*+)>(.*?)</a\s*>~is',
-            function (array $anchor) use (&$missing): string {
+            function (array $anchor) use (&$missing, $imageLinksOnly): string {
                 if (!preg_match('~\s+href\s*=\s*(["\x27])(.*?)\1~is', $anchor[1], $href)) {
                     return $anchor[0];
                 }
@@ -45,7 +45,7 @@ final class NormalizedArticleHtml
                     $name = preg_replace('~^(?:imagem@|i/)~iu', '', $slug);
                     $file = $this->image($name);
                     $attrs = str_replace($href[0], ' href="' . WikiRenderer::e($this->frontendUrl . '/i/' . rawurlencode($file['slug'] ?? $name)) . '"', $anchor[1]);
-                    if ($file) {
+                    if ($file && !$imageLinksOnly) {
                         $body = preg_replace_callback('~(<img\b[^>]*?\s+src\s*=\s*)(["\x27])([^"\x27]*)\2~i',
                             function (array $src) use ($file): string {
                                 if (!preg_match('~(?:@imgs_wiki(?:_mini|_cp)?/|/(?:wiki|wiki_mini|wiki_cp)/|/articles/[a-f0-9]{64}\.|img_nao_encontrada\.|^imagem@)~i', $src[3])) {
@@ -56,7 +56,7 @@ final class NormalizedArticleHtml
                     }
                     return '<a' . $attrs . '>' . $body . '</a>';
                 }
-                if ($this->target($slug)) {
+                if ($imageLinksOnly || $this->target($slug)) {
                     return $anchor[0];
                 }
                 $id = Database::id($slug);

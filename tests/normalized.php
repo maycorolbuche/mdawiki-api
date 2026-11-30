@@ -146,7 +146,7 @@ foreach (['page_media' => 'image_id', 'page_links' => 'target_page_id'] as $tabl
     check($db->query("SELECT $column FROM $table WHERE page_id = $articleId")->fetchAll(PDO::FETCH_COLUMN) === [$table === 'page_media' ? $imageId : $targetId],
         "Vínculo por ID incorreto em $table.");
 }
-foreach (['page_templates', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() > 0,
         "Salvamento não preencheu $table.");
 }
@@ -220,7 +220,7 @@ $change['source'] = 'Sem vínculos';
 $change['categories'] = [];
 $change['base_version'] = $rebuilt->body['data']['base_version'];
 check($auth->handle('PUT', $slug, [], $origin, $change, $csrf)->status === 200, 'Remoção dos vínculos falhou.');
-foreach (['page_categories', 'page_media', 'page_links', 'page_templates', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_categories', 'page_media', 'page_links', 'page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() === 0, "Vínculos antigos em $table.");
 }
 $accountService = new MDAWiki\Accounts(new MDAWiki\Database($db), $session, $authConfig,
@@ -528,3 +528,266 @@ check($migratedRows === $db->query("SELECT revision_number, source, category_ids
     WHERE page_id = $migrationPageId ORDER BY revision_number")->fetchAll(PDO::FETCH_ASSOC)
     && $migratedEditor === $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'],
     'Reexecutar a migração deve manter os vínculos e as revisões já convertidos.');
+
+$templatePage = '/v1/pages/Modelo-Estruturado';
+$personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
+    'birth_date' => '1827-11-26', 'death_date' => '1915-07-16', 'achievements' => ['Feito antigo'],
+    'positions' => [['title' => 'Cargo A', 'start_date' => '2001', 'end_date' => '2003'],
+        ['title' => 'Cargo B da [[EspéciAlidade Teste]] e [[Entidade ausente|Entidade]]', 'start_date' => '2015-01', 'predecessor' => 'Antecessor ainda sem página']]]];
+$honorTemplate = ['template' => 'adventurer_honor', 'meta' => ['area_code' => 'AM', 'code' => 15, 'icon' => 'Sample', 'is_obsolete' => true]];
+$models = [$personTemplate, $honorTemplate];
+$draft = ['source' => 'Texto sem marcações', 'templates' => $models];
+$previewed = $auth->handle('POST', $templatePage . '/preview', [], $origin, $draft, $csrf);
+check($previewed->status === 200 && str_contains($previewed->body['data']['html'], 'Cargo B')
+    && str_contains($previewed->body['data']['html'], '<a href="https://example.test/' . rawurlencode('EspéciAlidade-Teste') . '/">EspéciAlidade Teste</a>')
+    && str_contains($previewed->body['data']['html'], '<a class="link_nok text-danger" href="https://example.test/Entidade-ausente/">Entidade</a>')
+    && str_contains($previewed->body['data']['html'], '26 de novembro de 1827')
+    && str_contains($previewed->body['data']['html'], '16 de julho de 1915')
+    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015')
+    && str_contains($previewed->body['data']['html'], 'class="link_nok text-danger"')
+    && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
+    && !str_contains($previewed->body['data']['html'], 'Feito antigo')
+    && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
+$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id, created_at)
+    VALUES ('foto-previa', 'Foto-Previa', 'Foto Prévia', '{}', 1, '2020-01-01')");
+foreach (['foto-previa' => 'Foto-Previa', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
+    $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
+        'source' => 'Prévia da biografia',
+        'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
+    ], $csrf);
+    check($imagePreview->status === 200
+        && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
+        && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
+        'A prévia deve usar a rota de imagens para ' . $photo . ' (' . $expectedSlug . '): '
+            . json_encode($imagePreview->body, JSON_UNESCAPED_SLASHES));
+}
+$created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
+check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
+$article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
+check(str_contains($article['html'], '015') && str_contains($article['html'], 'Descontinuada')
+    && str_contains($article['html'], 'realidade dos aventureiros de nossa')
+    && strpos($article['html'], 'Descontinuada') < strpos($article['html'], 'templ_especialidade_avt')
+    && str_contains($article['html'], 'Cargo A') && str_contains($article['html'], '/Entidade-ausente/'), 'Os templates devem ser publicados com o artigo.');
+$templateEditor = $auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data'];
+check($templateEditor['source'] === $draft['source']
+    && array_column($templateEditor['templates'], 'template') === ['adventurer_honor', 'person']
+    && array_column($templateEditor['templates'][1]['meta']['positions'], 'title') === ['Cargo B da [[EspéciAlidade Teste]] e [[Entidade ausente|Entidade]]', 'Cargo A'],
+    'O editor deve receber o texto original e os templates na ordem definida.');
+$duplicate = $auth->handle('PUT', $templatePage, [], $origin,
+    ['title' => 'Modelo', 'source' => $draft['source'], 'base_version' => $templateEditor['base_version'],
+        'templates' => [$honorTemplate, $honorTemplate]], $csrf);
+check($duplicate->status === 422, 'A API deve rejeitar dois cards do mesmo tipo.');
+$removed = $auth->handle('PUT', $templatePage, [], $origin, [
+    'title' => 'Modelo', 'source' => $draft['source'], 'templates' => [],
+    'base_version' => $templateEditor['base_version'],
+], $csrf);
+check($removed->status === 200 && $removed->body['data']['revision'] === 2, 'Remover somente os templates deve gerar revisão.');
+$templateHistory = $auth->handle('GET', $templatePage . '/history', [], $origin)->body['data']['revisions'];
+check(count($templateHistory[1]['templates']) === 2 && $templateHistory[0]['templates'] === [], 'O histórico deve manter snapshots dos templates.');
+$templateRestore = $auth->handle('POST', $templatePage . '/restore', [], $origin, [
+    'revision' => 1, 'base_version' => $removed->body['data']['base_version'],
+], $csrf);
+check($templateRestore->status === 200
+    && count($auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data']['templates']) === 2,
+    'A restauração deve recuperar todos os cards.');
+
+$pathfinder = ['template' => 'pathfinder_honor', 'meta' => [
+    'area_code' => 'AA', 'code' => '015', 'level' => '2', 'year' => '2026', 'icon' => 'Sample',
+    'is_obsolete' => true, 'color_scheme' => 'HM',
+]];
+$pathfinderPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+    ['source' => '', 'templates' => [$pathfinder]], $csrf);
+$html = $pathfinderPreview->body['data']['html'] ?? '';
+check($pathfinderPreview->status === 200 && str_contains($html, '015')
+    && str_contains($html, '#3C2415') && !str_contains($html, '#1E90FF')
+    && strpos($html, 'Descontinuada') !== false
+    && strpos($html, 'Descontinuada') < strpos($html, 'templ_especialidade_dbv'),
+    'Desbravadores deve preservar os zeros, usar as cores da área e mostrar o aviso primeiro.');
+foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] as $field => $invalid) {
+    $bad = $pathfinder;
+    $bad['meta'][$field] = $invalid;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        "Desbravadores deve rejeitar um valor inválido para $field.");
+}
+
+$master = ['template' => 'pathfinder_honor', 'meta' => [
+    'area_code' => 'AM', 'code' => 5, 'icon' => 'Sample', 'year' => 2026, 'master' => true,
+]];
+$masterPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+    ['source' => '', 'templates' => [$master]], $csrf);
+$masterHtml = $masterPreview->body['data']['html'] ?? '';
+check($masterPreview->status === 200 && str_contains($masterHtml, 'ME-005')
+    && str_contains($masterHtml, '#101F5B'), 'Mestrado deve usar ME e a paleta da área selecionada.');
+foreach ([0, 1000] as $invalidCode) {
+    $bad = $master;
+    $bad['meta']['code'] = $invalidCode;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
+}
+
+foreach (['area_code' => 'ZZ', 'code' => 0] as $field => $invalid) {
+    $bad = $honorTemplate;
+    $bad['meta'][$field] = $invalid;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        "Aventureiros deve rejeitar um valor inválido para $field.");
+}
+
+foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
+    $meta = ['area_code' => 'AM', 'icon' => 'Sample', 'color_scheme' => 'AR'];
+    $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
+    $html = $preview->body['data']['html'] ?? '';
+    check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
+        'Campos opcionais vazios devem aparecer com hífen.');
+    $withoutIcon = array_replace($meta, ['icon' => '']);
+    $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
+    $html = $preview->body['data']['html'] ?? '';
+    check($preview->status === 200 && str_contains($html, 'templ_especialidade_')
+        && substr_count($html, '<img ') === 1, 'Uma especialidade sem ícone deve mostrar apenas o emblema do clube.');
+
+    foreach ([false, true] as $obsolete) {
+        $withoutArea = array_replace($meta, ['area_code' => '', 'icon' => '', 'is_obsolete' => $obsolete]);
+        if ($kind === 'pathfinder_honor') $withoutArea['master'] = true;
+        $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+            ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
+        $html = $preview->body['data']['html'] ?? '';
+        check($preview->status === 200 && !str_contains($html, 'templ_especialidade_')
+            && str_contains($html, 'Especialidade Descontinuada') === $obsolete,
+            'Sem área, a ficha deve omitir o cabeçalho e mostrar apenas o aviso quando obsoleta.');
+    }
+}
+
+$legacy = "Introdução\n{{Especialidade:\nClube= AVT|Area=AM|Cod=005|Icone=Sample}}\n{{Especialidade Obsoleta}}\n"
+    . "{{Biografia:Foto=Sample|Nascimento=26 de novembro de 1827|Cargo=Diretor|Mandato=2001 a 2003}}\n{{Outro:fica}}";
+[$clean, $structured] = MDAWiki\NormalizedTemplateMigration::extract($legacy, []);
+check(!str_contains($clean, '{{Especialidade') && !str_contains($clean, '{{Biografia')
+    && str_contains($clean, '{{Outro:fica}}'), 'Somente a marcação dos templates desta fase deve ser retirada.');
+check(array_column($structured, 'template') === ['adventurer_honor', 'person']
+    && $structured[0]['meta']['is_obsolete'] && $structured[0]['meta']['code'] === '5'
+    && $structured[1]['meta']['birth_date'] === '1827-11-26'
+    && $structured[1]['meta']['positions'][0]['end_date'] === '2003', 'Os dados legados devem ir para os templates estruturados.');
+[, $legacyDates] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Biografia:Nascimento=1º de junho de 1862|Morte=?|Cargo=Atual,Anterior,Primeiro|Mandato=1901-Atual,1871-1874 (1º mandato),Atual}}', []);
+$person = $legacyDates[0]['meta'];
+check($person['birth_date'] === '1862-06-01' && $person['death_date'] === ''
+    && array_column($person['positions'], 'start_date') === ['1901', '1871', '']
+    && array_column($person['positions'], 'end_date') === ['', '1874', ''],
+    'Datas ordinais, desconhecidas e mandatos em aberto devem ser migrados.');
+[, $legacyHonor] = MDAWiki\NormalizedTemplateMigration::extract(
+    "{{Especialidade:Area=AR|Nivele=2|Ano=1961\n Origem = Associação Geral}}", []);
+check($legacyHonor[0]['meta']['level'] === '2' && $legacyHonor[0]['meta']['year'] === '1961'
+    && $legacyHonor[0]['meta']['origin_institution'] === 'Associação Geral',
+    'Deve reconhecer o erro de grafia de Nível e a quebra de linha sem pipe.');
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Area=AR|Nivel=5}}', []);
+    throw new \LogicException('Nível fora da faixa deve interromper a migração.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), 'pathfinder_honor') && str_contains($error->getMessage(), '"level":"5"'),
+        'O diagnóstico deve incluir o tipo e o valor convertido.');
+}
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Biografia:Nascimento=Alonzo Jones}}', []);
+    throw new \LogicException('Data sem interpretação segura deve interromper a migração.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), 'Nascimento') && str_contains($error->getMessage(), 'Alonzo Jones'),
+        'O diagnóstico da data deve incluir o campo e o valor.');
+}
+$reportedTemplateCases = [
+    ['Alonzo-Jones', null, '{{Biografia:Nascimento=Alonzo Jones}}', ['birth_date' => '1850']],
+    ['Battle-Creek-College', 18, '{{Biografia:Fundação=1874|Nascimento=1900}}', ['birth_date' => '1900']],
+    ['Especialidade-de-Astronomia', 17, '{{Especialidade:Nivel=2---}}', ['level' => '2']],
+    ['Especialidade-de-Aventuras-com-Cristo', 12,
+        "{{Especialidade:Area=AM ?|Cod=016 ?|Icone=AM016 ?|Origem=Associação\r\nGeral|Nivel=1 ?|Ano=1989 ?}}",
+        ['area_code' => 'AM', 'code' => '16', 'icon' => 'AM016', 'origin_institution' => 'Associação Geral',
+            'level' => '1', 'year' => '1989']],
+    ['Especialidade-de-Boa-Conduta-Escolar', 2, '{{Especialidade:Cód.=048}}', ['code' => '48']],
+    ['Especialidade-de-Desenho-e-Pintura', 2, '{{Especialidade:Area=HM|Possui}}', ['area_code' => 'HM']],
+    ['Especialidade-de-Ecologia', 22, "{{Especialidade:Area=EN\r\n?|Origem=Associação Geral ?}}",
+        ['area_code' => 'EN', 'origin_institution' => 'Associação Geral']],
+    ['Especialidade-de-Fanfarra', 2, '{{Especialidade:Area=AR DJYENSMDJFET4|Cod=071}}',
+        ['area_code' => 'AR', 'code' => '71']],
+    ['Especialidade-de-Mamíferos', 11, '{{Especialidade:Nivel=100|Cod=010}}', ['level' => '', 'code' => '10']],
+    ['Especialidade-de-Mordomia', 13, '{{Especialidade:Ano=1986 ?}}', ['year' => '1986']],
+    ['Especialidade-de-Mountain-Biking', null, '{{Especialidade:Nivel=5|Cod=063}}', ['level' => '', 'code' => '63']],
+    ['Especialidade-de-Nós-e-Amarras', 15, "{{Especialidade:Ano=1975\r\n?}}", ['year' => '1975']],
+    ['Especialidade-de-Temperança', 17, '{{Especialidade:Nivel=3 ?}}', ['level' => '3']],
+    ['Estudos-da-Natureza-aventureiros', 5, '{{Especialidade:Clube=AVT|Area=EN|Cod=EN019|Icone=Insetos}}',
+        ['area_code' => 'EN', 'code' => '', 'icon' => 'Insetos']],
+    ['Harry-Fenner', 11, "{{Biografia:Nascimento=1862|O Registro Histórico\r\nTexto legado.}}", ['birth_date' => '1862']],
+    ['Luther-Warren', null, '{{Biografia:Crédito da imagem=Crédito: Centro de Pesquisa Adventista.|Nascimento=1864}}',
+        ['birth_date' => '1864']],
+];
+$reportedTemplateCases[] = ['Especialidade-de-Mamíferos', 12, '{{Especialidade:Nivel=100}}', ['level' => '']];
+$reportedTemplateCases[] = ['Especialidade-de-Mountain-Biking', 1, '{{Especialidade:Nivel=5}}', ['level' => '']];
+$reportedTemplateCases[] = ['Harry-Fenner', 12, '{{Biografia:Texto=Olá|Nascimento=1862}}', ['birth_date' => '1862']];
+[$collegeSource, $collegeTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    'Texto{{Biografia:Mandato=1874}}', [], 'Battle-Creek-College', 19);
+check($collegeSource === 'Texto' && $collegeTemplates === [], 'A revisão 19 da faculdade deve ficar sem ficha de pessoa.');
+[, $warrenTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Biografia:Cargo=Diretor|Mandato=Primeirio mandato}}', [], 'Luther-Warren', 8);
+$warrenPosition = $warrenTemplates[0]['meta']['positions'][0];
+check($warrenPosition['title'] === 'Diretor' && $warrenPosition['start_date'] === '' && $warrenPosition['end_date'] === '',
+    'O mandato inválido deve ficar em branco e o cargo deve ser preservado.');
+foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
+    [$cleaned, $converted] = MDAWiki\NormalizedTemplateMigration::extract('Texto' . $source, [], $slug, $revision);
+    check($cleaned === 'Texto' && array_intersect_assoc($expected, $converted[0]['meta']) === $expected,
+        'A migração deve aplicar a correção revisada em ' . $slug . '.');
+}
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página');
+    throw new \LogicException('Uma página atual deve rejeitar um nível inválido.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), '"level":"100"'), 'Nível inválido em outra página deve continuar visível.');
+}
+[$historySource, $historyTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    'Texto{{Especialidade:Area=EN|Cod=010|Nivel=100|Ano=1900|Icone=[[inválido]]|Extra=1|fragmento}}'
+    . '{{Biografia:Nascimento=31/02/1900|Morte=Não sei|Cargo=,Diretor|Mandato=1874,1900 a desconhecido'
+    . '|Antecessor=,[[Página|Rótulo]]|Sucessor=,Nome|Texto=Olá}}', [], 'Outra-Página', 99);
+$historyHonor = $historyTemplates[0]['meta'];
+$historyPerson = $historyTemplates[1]['meta'];
+check($historySource === 'Texto' && $historyHonor['level'] === '' && $historyHonor['icon'] === ''
+    && $historyHonor['code'] === '10' && $historyHonor['year'] === '1900',
+    'No histórico, valores inválidos e parâmetros desconhecidos não devem impedir a migração da especialidade.');
+check($historyPerson['birth_date'] === '' && $historyPerson['death_date'] === ''
+    && $historyPerson['positions'] === [['title' => 'Diretor', 'start_date' => '1900', 'end_date' => '',
+        'predecessor' => '', 'successor' => 'Nome']],
+    'No histórico, deve preservar o cargo e os dados conversíveis e descartar itens sem cargo.');
+$bodyWithParagraphs = "  Primeiro parágrafo\r\n\r\nSegundo parágrafo\r\n";
+[$withoutLeadingBlank, $convertedBiography] = MDAWiki\NormalizedTemplateMigration::extract(
+    "{{Biografia:Nascimento=1900}}\r\n \t\r\n" . $bodyWithParagraphs, []);
+check($withoutLeadingBlank === $bodyWithParagraphs, 'A migração deve remover linhas vazias iniciais e preservar a formatação do corpo.');
+check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, $convertedBiography)
+    === [$bodyWithParagraphs, $convertedBiography], 'Uma nova execução deve limpar o início de páginas já convertidas.');
+check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, [])
+    === ["\n" . $bodyWithParagraphs, []], 'Textos sem templates devem manter a formatação original.');
+[, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
+check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
+    && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
+[, $pathfinderMigration] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Especialidade:Area=ME|Cores=AM|Origem=Divisão do Sul do Pacífic}}', []);
+check($pathfinderMigration[0]['template'] === 'pathfinder_honor' && $pathfinderMigration[0]['meta']['master']
+    && $pathfinderMigration[0]['meta']['area_code'] === 'AM'
+    && $pathfinderMigration[0]['meta']['origin_institution'] === 'Divisão Sul do Pacífico', 'Deve reconhecer o mestrado e normalizar a origem legada.');
+$legacyPage = '/v1/pages/Migracao-Templates';
+check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'title' => 'Migração Templates',
+    'base_version' => ''], $csrf)->status === 200, 'A página de teste deve ser criada.');
+$legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
+$db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
+$db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
+    ->execute(["{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}" . "\r\nHistórico", $legacyPageId]);
+$migrationDb = new MDAWiki\Database($db);
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
+    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
+    'A simulação não deve gravar os dados.');
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
+    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $clean,
+    'A aplicação deve gravar o artigo sem as marcações migradas.');
+$record = $db->query("SELECT source, templates FROM page_revisions WHERE page_id = $legacyPageId")->fetch(PDO::FETCH_ASSOC);
+check($record['source'] === 'Histórico' && json_decode($record['templates'], true)[0]['template'] === 'pathfinder_honor',
+    'A revisão deve manter os próprios dados, independentes da ficha atual.');
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
+    && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
+    'Reexecutar a migração não deve criar revisão.');

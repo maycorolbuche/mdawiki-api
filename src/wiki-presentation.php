@@ -215,7 +215,7 @@ function page_templates($conteudo, $page)
 			$tmp .= "<td>&Aacute;rea</td><td>C&oacute;digo</td>";
 			$tmp .= (@$vls["area"] != "ME" ? "<td>N&iacute;vel</td>" : "");
 			$tmp .= "<td>Ano</td><td>Institui&ccedil;&atilde;o de Origem</td>";
-			$tmp .= "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
+			$tmp .= ($vls["icone"] ?? "") === "" ? "" : "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
 			$tmp .= "</tr>";
 			$tmp .= "<tr style=\"background:$cor_bg_b;color:$cor_txt_a;\">";
 			$tmp .= "<td>" . @$vls["area"] . "</td>";
@@ -273,7 +273,7 @@ function page_templates($conteudo, $page)
 			$tmp .= "<tr style=\"background:$cor_bg_a;color:$cor_txt_a;font-weight:bold;\">";
 			$tmp .= "<td rowspan=2 width=50 style='background:$cor_bg_b;padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@Emblema_A1'><img width=95 src='imagem@Emblema_A1!tmpl!img'></a></td>";
 			$tmp .= "<td>&Aacute;rea</td><td>C&oacute;digo</td>";
-			$tmp .= "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
+			$tmp .= ($vls["icone"] ?? "") === "" ? "" : "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
 			$tmp .= "</tr>";
 			$tmp .= "<tr style=\"background:$cor_bg_b;color:$cor_txt_a;\">";
 			$tmp .= "<td>" . @$vls["area"] . " - $area</td>";
@@ -300,12 +300,13 @@ function page_templates($conteudo, $page)
 			@$vls["icone"] = remove_acentos(@$vls["icone"]);
 		}
 
+		$clubName = strtoupper($vls["clube"] ?? "") === "AVT" ? "aventureiros" : "desbravadores";
 		$tmp = "<table border=\"0\" cellpadding=\"1\" cellspacing=\"1\" style=\"width: 100%;border:0\">"
 			. "<tr><td " . (@$vls["icone"] <> "" ? "colspan=2" : "") . " style=\"padding:5px;text-align:center;background:#A90101;color:#FFF;font-weight:bold;\">Especialidade Descontinuada</td></tr>"
 			. "<tr class='backg2'>"
 			. (@$vls["icone"] <> "" ? "<td><img src='imagem@" . str_to_url(@$vls["icone"]) . "!img' width=100></td>" : "")
 			. "<td>"
-			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisao_Sul_Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos desbravadores de nossa divis&atilde;o.</i>"
+			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisão-Sul-Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos $clubName de nossa divis&atilde;o.</i>"
 			. (@$vls["termino"] <> "" ? "<br><br><div style='text-align:right;'><i>Especialidade descontinuada em " . @$vls["termino"] . "</i></div>" : "")
 			. "</td>"
 			. "</tr>"
