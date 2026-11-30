@@ -532,7 +532,7 @@ check($migratedRows === $db->query("SELECT revision_number, source, category_ids
 $templatePage = '/v1/pages/Modelo-Estruturado';
 $personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
     'positions' => [['title' => 'Cargo A', 'start_date' => '2001', 'end_date' => '2003'], ['title' => 'Cargo B']]]];
-$honorTemplate = ['template' => 'adventurer_honor', 'meta' => ['area_code' => 'AM', 'code' => '015', 'icon' => 'Sample', 'is_obsolete' => true]];
+$honorTemplate = ['template' => 'adventurer_honor', 'meta' => ['area_code' => 'AM', 'code' => 15, 'icon' => 'Sample', 'is_obsolete' => true]];
 $models = [$personTemplate, $honorTemplate];
 $draft = ['source' => 'Texto sem marcações', 'templates' => $models];
 $previewed = $auth->handle('POST', $templatePage . '/preview', [], $origin, $draft, $csrf);
@@ -542,6 +542,7 @@ $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' =>
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
 $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
 check(str_contains($article['html'], '015') && str_contains($article['html'], 'Descontinuada')
+    && strpos($article['html'], 'Descontinuada') < strpos($article['html'], 'templ_especialidade_avt')
     && str_contains($article['html'], 'Cargo A'), 'Os templates devem ser publicados com o artigo.');
 $templateEditor = $auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data'];
 check($templateEditor['source'] === $draft['source']
@@ -598,4 +599,12 @@ foreach ([0, 1000] as $invalidCode) {
     $bad['meta']['code'] = $invalidCode;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
         ['source' => '', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
+}
+
+foreach (['area_code' => 'ZZ', 'code' => 0] as $field => $invalid) {
+    $bad = $honorTemplate;
+    $bad['meta'][$field] = $invalid;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        "Aventureiros deve rejeitar um valor inválido para $field.");
 }
