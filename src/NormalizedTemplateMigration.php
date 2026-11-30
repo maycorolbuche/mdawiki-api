@@ -100,7 +100,13 @@ final class NormalizedTemplateMigration
                 return '';
             }
 
-            $fields = self::fields($match[2] ?? '');
+            $parameters = $match[2] ?? '';
+            if ($name === 'especialidade') {
+                // Some legacy honor lines start directly with a field instead of a pipe.
+                $parameters = preg_replace('~(?<!\|)\R\h*(?=(?:clube|[aá]rea|cod|[ií]cone|n[ií]vele?|ano|origem|cores)\h*=)~iu',
+                    '|', $parameters);
+            }
+            $fields = self::fields($parameters);
             if ($name === 'biografia') {
                 $type = 'person';
                 $meta = self::person($fields);
@@ -128,10 +134,22 @@ final class NormalizedTemplateMigration
             $converted[$type]['meta']['is_obsolete'] = true;
         }
         $combined = array_column(PageTemplates::validate($current, stored: true), null, 'template');
-        foreach (PageTemplates::validate(array_values($converted)) as $template) {
-            $type = $template['template'];
+        foreach ($converted as $type => $item) {
+            try {
+                [$template] = PageTemplates::validate([$item]);
+            } catch (HttpError $error) {
+                $details = $type === 'person'
+                    ? array_intersect_key($item['meta'], array_flip(['photo', 'birth_date', 'death_date']))
+                        + ['positions_count' => count($item['meta']['positions'])]
+                    : $item['meta'];
+                throw new \RuntimeException("$type: {$error->getMessage()} Dados convertidos: "
+                    . PageTemplates::json($details), 0, $error);
+            }
             if (isset($combined[$type]) && $combined[$type] !== $template) {
-                throw new \RuntimeException("O template $type já existe com dados diferentes.");
+                $differences = array_keys(array_filter($template['meta'], static fn (mixed $value, string $field): bool =>
+                    $combined[$type]['meta'][$field] !== $value, ARRAY_FILTER_USE_BOTH));
+                throw new \RuntimeException("O template $type já existe com dados diferentes nos campos: "
+                    . implode(', ', $differences) . '.');
             }
             $combined[$type] = $template;
         }
@@ -146,7 +164,7 @@ final class NormalizedTemplateMigration
         foreach ($parts as $part) {
             if (trim($part) === '') continue;
             $pair = explode('=', $part, 2);
-            if (count($pair) !== 2) throw new \RuntimeException('Parâmetro legado sem sinal de igual.');
+            if (count($pair) !== 2) throw new \RuntimeException('Parâmetro legado sem sinal de igual: ' . PageTemplates::json(trim($part)) . '.');
             $key = str_replace('_', ' ', Database::id(trim($pair[0])));
             $fields[$key][] = trim($pair[1]);
         }
@@ -163,11 +181,16 @@ final class NormalizedTemplateMigration
     private static function checkFields(array $fields, array $known): void
     {
         $unknown = array_diff(array_keys($fields), $known);
-        if ($unknown !== []) throw new \RuntimeException('Parâmetros sem mapeamento: ' . implode(', ', $unknown));
+        if ($unknown !== []) throw new \RuntimeException('Parâmetros sem mapeamento: '
+            . PageTemplates::json(array_intersect_key($fields, array_flip($unknown))));
     }
 
     private static function honor(array $fields, string $type): array
     {
+        if (isset($fields['nivele'])) {
+            $fields['nivel'] = array_merge($fields['nivel'] ?? [], $fields['nivele']);
+            unset($fields['nivele']);
+        }
         self::checkFields($fields, ['clube', 'area', 'cod', 'icone', 'nivel', 'ano', 'origem', 'cores']);
         $area = strtoupper(self::scalar($fields, 'area'));
         $colors = strtoupper(self::scalar($fields, 'cores'));
@@ -212,13 +235,17 @@ final class NormalizedTemplateMigration
             $values = array_map(static fn (array $items): string => $items[$i] ?? '', $lists);
             if (!array_filter($values, static fn (string $value): bool => $value !== '')) continue;
             if ($values['cargo'] === '') throw new \RuntimeException('Mandato, antecessor ou sucessor sem cargo correspondente.');
-            [$start, $end] = self::term($values['mandato']);
+            try {
+                [$start, $end] = self::term($values['mandato']);
+            } catch (\RuntimeException $error) {
+                throw new \RuntimeException('Mandato do cargo ' . ($i + 1) . ': ' . $error->getMessage(), 0, $error);
+            }
             $positions[] = ['title' => $values['cargo'], 'start_date' => $start, 'end_date' => $end,
                 'predecessor' => self::personLink($values['antecessor']),
                 'successor' => self::personLink($values['sucessor'])];
         }
-        return ['photo' => self::scalar($fields, 'foto'), 'birth_date' => self::date(self::scalar($fields, 'nascimento')),
-            'death_date' => self::date(self::scalar($fields, 'morte')), 'positions' => $positions];
+        return ['photo' => self::scalar($fields, 'foto'), 'birth_date' => self::date(self::scalar($fields, 'nascimento'), 'Nascimento'),
+            'death_date' => self::date(self::scalar($fields, 'morte'), 'Morte'), 'positions' => $positions];
     }
 
     private static function personLink(string $value): string
@@ -230,14 +257,17 @@ final class NormalizedTemplateMigration
 
     private static function term(string $value): array
     {
+        if (strcasecmp($value, 'atual') === 0) return ['', ''];
+        // The legacy ordinal labels a dated term but does not change its boundaries.
+        $value = preg_replace('~\h+\(\d+[º°]\h+mandato\)$~iu', '', $value);
         $parts = preg_split('~\s+(?:a|até)\s+|\s*[–—]\s*|\s+-\s+|(?<=\d{4})-(?=\d{4}$|atual$)~iu', $value, 2);
         $end = trim($parts[1] ?? '');
         return [self::date(trim($parts[0])), strcasecmp($end, 'atual') === 0 ? '' : self::date($end)];
     }
 
-    private static function date(string $value): string
+    private static function date(string $value, string $field = 'Data'): string
     {
-        if ($value === '' || $value === '-') return '';
+        if (in_array($value, ['', '-', '?'], true)) return '';
         if (preg_match('~^\d{4}(?:-\d{2}(?:-\d{2})?)?$~D', $value)) return $value;
         if (preg_match('~^(\d{1,2})/(\d{1,2})/(\d{4})$~D', $value, $m)) {
             return sprintf('%s-%02d-%02d', $m[3], $m[2], $m[1]);
@@ -245,11 +275,12 @@ final class NormalizedTemplateMigration
         if (preg_match('~^(\d{1,2})/(\d{4})$~D', $value, $m)) return sprintf('%s-%02d', $m[2], $m[1]);
         $months = array_flip(['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho',
             'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']);
-        $normalized = str_replace('_', ' ', Database::id($value));
+        $valueWithoutOrdinal = preg_replace('~^1[º°](?=\h+de\b)~iu', '1', $value);
+        $normalized = str_replace('_', ' ', Database::id($valueWithoutOrdinal));
         if (preg_match('~^(?:(\d{1,2}) de )?([a-z]+) de (\d{4})$~D', $normalized, $m) && isset($months[$m[2]])) {
             $date = sprintf('%s-%02d', $m[3], $months[$m[2]] + 1);
             return $m[1] === '' ? $date : $date . sprintf('-%02d', $m[1]);
         }
-        throw new \RuntimeException("Data legada sem conversão segura: $value.");
+        throw new \RuntimeException("$field sem conversão segura: " . PageTemplates::json($value) . ".");
     }
 }
