@@ -132,7 +132,12 @@ final class NormalizedTemplateMigration
             return '';
         }, $source);
         if ($clean === null) throw new \RuntimeException('Não foi possível ler a marcação de templates.');
-        if ($clean === $source) return [$source, $current];
+        $removedTemplate = $clean !== $source;
+        if ($removedTemplate || $current !== []) {
+            // Also repair records already converted by earlier runs.
+            $clean = preg_replace('~\A(?:[ \t]*\R)+~u', '', $clean) ?? $clean;
+        }
+        if (!$removedTemplate) return [$clean, $current];
 
         if ($obsolete) {
             $honors = array_intersect_key($converted, array_flip(['pathfinder_honor', 'adventurer_honor']));
