@@ -742,6 +742,14 @@ check($historyPerson['birth_date'] === '' && $historyPerson['death_date'] === ''
     && $historyPerson['positions'] === [['title' => 'Diretor', 'start_date' => '1900', 'end_date' => '',
         'predecessor' => '', 'successor' => 'Nome']],
     'No histórico, deve preservar o cargo e os dados conversíveis e descartar itens sem cargo.');
+$bodyWithParagraphs = "  Primeiro parágrafo\r\n\r\nSegundo parágrafo\r\n";
+[$withoutLeadingBlank, $convertedBiography] = MDAWiki\NormalizedTemplateMigration::extract(
+    "{{Biografia:Nascimento=1900}}\r\n \t\r\n" . $bodyWithParagraphs, []);
+check($withoutLeadingBlank === $bodyWithParagraphs, 'A migração deve remover linhas vazias iniciais e preservar a formatação do corpo.');
+check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, $convertedBiography)
+    === [$bodyWithParagraphs, $convertedBiography], 'Uma nova execução deve limpar o início de páginas já convertidas.');
+check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, [])
+    === ["\n" . $bodyWithParagraphs, []], 'Textos sem templates devem manter a formatação original.');
 [, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
 check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
     && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
@@ -756,7 +764,7 @@ check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'ti
 $legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
 $db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
 $db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute(['{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}Histórico', $legacyPageId]);
+    ->execute(["{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}" . "\r\nHistórico", $legacyPageId]);
 $migrationDb = new MDAWiki\Database($db);
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
     && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
