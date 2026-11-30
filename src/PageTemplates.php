@@ -67,17 +67,17 @@ final class PageTemplates
             }
             $validCode = ($fields['code'] ?? '') === '' || preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code']);
             if ($type === 'adventurer_honor' && !$stored
-                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::ADVENTURER_AREAS, true)) || $fields['icon'] === '' || !$validCode)) {
+                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::ADVENTURER_AREAS, true)) || !$validCode)) {
                 throw new HttpError(422, 'invalid_adventurer_honor',
-                    'Informe o ícone e, se preenchida, uma área válida. Se preenchido, o código deve ser de 1 a 999.');
+                    'Se preenchida, informe uma área válida. Se preenchido, o código deve ser de 1 a 999.');
             }
             if ($type === 'pathfinder_honor' && !$stored
                 && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::PATHFINDER_AREAS, true))
-                    || $fields['icon'] === '' || !$validCode
+                    || !$validCode
                     || (!$fields['master'] && !in_array($fields['level'], ['', '1', '2', '3'], true))
                     || ($fields['year'] !== '' && !preg_match('~^[1-9][0-9]{3}$~D', $fields['year'])))) {
                 throw new HttpError(422, 'invalid_pathfinder_honor',
-                    'Informe o ícone e, se preenchida, uma área válida. Se preenchidos, use código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
+                    'Se preenchida, informe uma área válida. Se preenchidos, use código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
             }
             if (isset($fields['code']) && ctype_digit($fields['code'])) {
                 $fields['code'] = ltrim($fields['code'], '0') ?: '0';
