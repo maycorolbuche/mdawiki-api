@@ -548,6 +548,19 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
+$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id, created_at)
+    VALUES ('foto-previa', 'Foto-Previa', 'Foto Prévia', '{}', 1, '2020-01-01')");
+foreach (['foto-previa' => 'Foto-Previa', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
+    $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
+        'source' => 'Prévia da biografia',
+        'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
+    ], $csrf);
+    check($imagePreview->status === 200
+        && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
+        && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
+        'A prévia deve usar a rota de imagens para ' . $photo . ' (' . $expectedSlug . '): '
+            . json_encode($imagePreview->body, JSON_UNESCAPED_SLASHES));
+}
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
 $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];

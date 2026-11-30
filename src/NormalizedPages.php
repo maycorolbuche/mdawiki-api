@@ -140,7 +140,8 @@ final class NormalizedPages
         $page ??= ['slug' => $this->newPageAddress($slug)[0]];
         $templates = array_key_exists('templates', $body) ? PageTemplates::validate($body['templates'])
             : (isset($page['id']) ? (new PageTemplates($this->db))->load((int) $page['id']) : []);
-        return ['html' => $this->render($page, $body['source'] ?? null, $templates)['html']];
+        $preview = $this->render($page, $body['source'] ?? null, $templates);
+        return ['html' => $this->renderer->previewHtml($preview['html'])];
     }
 
     private function newPageAddress(string $slug): array

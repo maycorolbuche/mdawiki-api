@@ -13,6 +13,13 @@ final class WikiRenderer
         $html=str_replace('{{{url_site}}}',rtrim($this->config['frontend_url'],'/').'/',$html);
         return preg_replace_callback('~(href=[\'"])(?:https?://mda\.wiki\.br)/([^\'"<>]*)~i',fn($m)=>$m[1].rtrim($this->config['frontend_url'],'/').'/'.$m[2],$html);
     }
+    public function previewHtml(string $html): string
+    {
+        $article = new NormalizedArticleHtml($this->db, (int) $this->config['public_max_level'],
+            $this->config['media_public_url'], rtrim($this->config['frontend_url'], '/'));
+        return $article->decorate($html, imageLinksOnly: true)['html'];
+    }
+
     public function image(string $name): array {
         if ($this->config['normalized_editor'] ?? false) {
             $file = (new NormalizedArticleHtml($this->db, (int) $this->config['public_max_level'],
