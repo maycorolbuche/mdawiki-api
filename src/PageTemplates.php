@@ -10,6 +10,7 @@ final class PageTemplates
         'adventurer_honor' => ['area_code', 'code', 'icon', 'color_scheme', 'is_obsolete'],
         'person' => ['display_name', 'photo', 'birth_date', 'death_date', 'achievements', 'positions'],
     ];
+    private const ADVENTURER_AREAS = ['AM', 'AE', 'AR', 'EN', 'HD'];
     private const PATHFINDER_AREAS = ['HM', 'CS', 'EN', 'AR', 'AP', 'HD', 'AM', 'AM-EB', 'AA', 'AD'];
     private const POSITION_FIELDS = ['title', 'start_date', 'end_date', 'predecessor', 'successor'];
 
@@ -60,19 +61,25 @@ final class PageTemplates
                     'master', 'is_obsolete' => is_bool($value ?? false) ? ($value ?? false) : self::invalid(),
                     'achievements' => self::items($value, static fn ($item) => self::field($item, $key)),
                     'positions' => self::items($value, self::position(...)),
-                    default => self::field($type === 'pathfinder_honor' && in_array($key, ['code', 'year'], true)
+                    default => self::field(($key === 'code' || ($type === 'pathfinder_honor' && $key === 'year'))
                         && is_int($value) ? (string) $value : $value, $key),
                 };
             }
+            $validCode = !isset($fields['code']) || preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code']);
+            if ($type === 'adventurer_honor' && !$stored
+                && (!in_array($fields['area_code'], self::ADVENTURER_AREAS, true) || !$validCode)) {
+                throw new HttpError(422, 'invalid_adventurer_honor',
+                    'Informe uma área válida e um código de 1 a 999.');
+            }
             if ($type === 'pathfinder_honor' && !$stored
                 && (!in_array($fields['area_code'], self::PATHFINDER_AREAS, true)
-                    || !preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code'])
+                    || !$validCode
                     || !in_array($fields['level'], ['1', '2', '3'], true)
                     || !preg_match('~^[1-9][0-9]{3}$~D', $fields['year']))) {
                 throw new HttpError(422, 'invalid_pathfinder_honor',
                     'Informe uma área válida, um código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
             }
-            if ($type === 'pathfinder_honor' && ctype_digit($fields['code'])) {
+            if (isset($fields['code']) && ctype_digit($fields['code'])) {
                 $fields['code'] = ltrim($fields['code'], '0') ?: '0';
             }
             $templates[$type] = ['template' => $type, 'meta' => $fields];
@@ -126,12 +133,10 @@ final class PageTemplates
 
     private static function honor(string $type, array $meta): string
     {
-        if ($type === 'pathfinder_honor') {
-            if ($meta['code'] !== '') $meta['code'] = str_pad($meta['code'], 3, '0', STR_PAD_LEFT);
-            if ($meta['master']) {
-                $meta['color_scheme'] = $meta['area_code'];
-                $meta['area_code'] = 'ME';
-            }
+        if (ctype_digit($meta['code'])) $meta['code'] = str_pad($meta['code'], 3, '0', STR_PAD_LEFT);
+        if ($type === 'pathfinder_honor' && $meta['master']) {
+            $meta['color_scheme'] = $meta['area_code'];
+            $meta['area_code'] = 'ME';
         }
         $values = ['Clube=' . ($type === 'adventurer_honor' ? 'AVT' : 'DBV')];
         foreach (['area_code' => 'Area', 'code' => 'Cod', 'icon' => 'Icone', 'level' => 'Nivel',
@@ -142,7 +147,7 @@ final class PageTemplates
         $honor = '{{Especialidade:' . implode('|', $values) . '}}';
         if (!$meta['is_obsolete']) return $honor;
         $notice = '{{Especialidade Obsoleta:}}';
-        return $type === 'pathfinder_honor' ? $notice . "\n" . $honor : $honor . "\n" . $notice;
+        return $notice . "\n" . $honor;
     }
 
     private static function person(array $meta): string
