@@ -8,7 +8,7 @@ final class PageTemplates
     private const FIELDS = [
         'pathfinder_honor' => ['area_code', 'code', 'icon', 'level', 'year', 'origin_institution', 'is_obsolete', 'master'],
         'adventurer_honor' => ['area_code', 'code', 'icon', 'is_obsolete'],
-        'person' => ['display_name', 'photo', 'birth_date', 'death_date', 'achievements', 'positions'],
+        'person' => ['photo', 'birth_date', 'death_date', 'positions'],
     ];
     private const ADVENTURER_AREAS = ['AM', 'AE', 'AR', 'EN', 'HD'];
     private const PATHFINDER_AREAS = ['HM', 'CS', 'EN', 'AR', 'AP', 'HD', 'AM', 'AM-EB', 'AA', 'AD'];
@@ -52,6 +52,7 @@ final class PageTemplates
             $type = $item['template'] ?? null;
             $meta = $item['meta'] ?? null;
             if (in_array($type, ['pathfinder_honor', 'adventurer_honor'], true) && is_array($meta)) unset($meta['color_scheme']);
+            if ($type === 'person' && is_array($meta)) unset($meta['display_name'], $meta['achievements']);
             if (!is_array($item) || !is_string($type) || !isset(self::FIELDS[$type]) || isset($templates[$type])
                 || !is_array($meta) || array_diff(array_keys($meta), self::FIELDS[$type])) self::invalid();
             $fields = [];
@@ -59,7 +60,6 @@ final class PageTemplates
                 $value = $meta[$key] ?? null;
                 $fields[$key] = match ($key) {
                     'master', 'is_obsolete' => is_bool($value ?? false) ? ($value ?? false) : self::invalid(),
-                    'achievements' => self::items($value, static fn ($item) => self::field($item, $key)),
                     'positions' => self::items($value, self::position(...)),
                     default => self::field(($key === 'code' || ($type === 'pathfinder_honor' && $key === 'year'))
                         && is_int($value) ? (string) $value : $value, $key),
@@ -81,6 +81,10 @@ final class PageTemplates
             }
             if (isset($fields['code']) && ctype_digit($fields['code'])) {
                 $fields['code'] = ltrim($fields['code'], '0') ?: '0';
+            }
+            if ($type === 'person') {
+                usort($fields['positions'], static fn (array $a, array $b): int =>
+                    ($b['start_date'] ?: $b['end_date']) <=> ($a['start_date'] ?: $a['end_date']));
             }
             $templates[$type] = ['template' => $type, 'meta' => $fields];
         }
@@ -161,29 +165,40 @@ final class PageTemplates
 
     private static function person(array $meta): string
     {
-        $html = '<div class="biography"><h4>' . self::escape($meta['display_name']) . '</h4>';
+        $html = '<div class="biography border border-secondary rounded p-2">';
         if ($meta['photo'] !== '') $html .= '{{Imagem:' . $meta['photo'] . '}}';
-        foreach (['birth_date' => 'Nascimento', 'death_date' => 'Morte'] as $key => $label) {
-            if ($meta[$key] !== '') $html .= '<p><strong>' . $label . ':</strong> ' . self::escape($meta[$key]) . '</p>';
-        }
-        if ($meta['achievements'] !== []) {
-            $html .= '<p><strong>Principais feitos</strong></p><ul>';
-            foreach ($meta['achievements'] as $item) $html .= '<li>' . self::escape($item) . '</li>';
-            $html .= '</ul>';
-        }
-        if ($meta['positions'] !== []) {
-            $html .= '<p><strong>Cargos</strong></p><ul>';
-            foreach ($meta['positions'] as $position) {
-                $period = implode(' a ', array_filter([$position['start_date'], $position['end_date']]));
-                $html .= '<li>' . ($period !== '' ? self::escape($period) . ' — ' : '') . self::escape($position['title']);
-                foreach (['predecessor' => 'Antecessor', 'successor' => 'Sucessor'] as $key => $label) {
-                    if ($position[$key] !== '') $html .= '<br>' . $label . ': ' . self::escape($position[$key]);
-                }
-                $html .= '</li>';
+        foreach (['birth_date' => ['Nascimento', '<i class="bi bi-star-fill"></i>'], 'death_date' => ['Morte', '†']] as $key => [$label, $icon]) {
+            if ($meta[$key] !== '') {
+                $html .= '<p class="text-center mb-2"><span aria-hidden="true">' . $icon
+                    . '</span> <span class="visually-hidden">' . $label . ': </span>'
+                    . self::localizedDate($meta[$key]) . '</p>';
             }
-            $html .= '</ul>';
+        }
+        foreach ($meta['positions'] as $position) {
+            $html .= '<dl class="border-top pt-2 mb-2"><dt>Cargo:</dt><dd>' . self::escape($position['title']) . '</dd>';
+            $dates = array_filter([$position['start_date'], $position['end_date']]);
+            if ($dates !== []) {
+                $html .= '<dt>Mandato:</dt><dd>' . implode(' a ', array_map(self::localizedDate(...), $dates)) . '</dd>';
+            }
+            foreach (['predecessor' => 'Antecessor', 'successor' => 'Sucessor'] as $key => $label) {
+                if ($position[$key] !== '') {
+                    $html .= '<dt>' . $label . ':</dt><dd class="biography-person-link">'
+                        . self::escape($position[$key]) . '</dd>';
+                }
+            }
+            $html .= '</dl>';
         }
         return $html . '</div>';
+    }
+
+    private static function localizedDate(string $date): string
+    {
+        [$year, $month, $day] = array_pad(explode('-', $date), 3, '');
+        if ($month === '') return $year;
+        $months = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+            'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+        $name = $months[(int) $month - 1];
+        return $day === '' ? ucfirst($name) . ' de ' . $year : (int) $day . ' de ' . $name . ' de ' . $year;
     }
 
     private static function escape(string $value): string
