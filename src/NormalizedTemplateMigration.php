@@ -114,13 +114,18 @@ final class NormalizedTemplateMigration
                 $type = 'person';
                 $meta = self::person($fields, $slug, $revision);
             } else {
-                $club = strtoupper(self::scalar($fields, 'clube'));
+                $club = strtoupper(self::scalar($fields, 'clube', $revision !== null));
                 $type = match ($club) {
                     '', 'DBV' => 'pathfinder_honor',
                     'AVT' => 'adventurer_honor',
-                    default => throw new \RuntimeException("Clube de especialidade desconhecido: $club."),
+                    default => $revision !== null ? null : throw new \RuntimeException("Clube de especialidade desconhecido: $club."),
                 };
-                $meta = self::honor($fields, $type);
+                if ($type === null) return '';
+                $meta = self::honor($fields, $type, $revision !== null);
+            }
+            if ($revision !== null) {
+                $meta = PageTemplates::cleanLegacyRevisionMeta($type, $meta);
+                if (isset($converted[$type]) || ($type === 'person' && !array_filter($meta))) return '';
             }
             if (isset($converted[$type])) throw new \RuntimeException("Mais de um template legado do tipo $type.");
             $converted[$type] = ['template' => $type, 'meta' => $meta];
@@ -131,7 +136,7 @@ final class NormalizedTemplateMigration
 
         if ($obsolete) {
             $honors = array_intersect_key($converted, array_flip(['pathfinder_honor', 'adventurer_honor']));
-            if (count($honors) > 1) throw new \RuntimeException('Aviso de obsolescência com dois clubes na mesma versão.');
+            if (count($honors) > 1 && $revision === null) throw new \RuntimeException('Aviso de obsolescência com dois clubes na mesma versão.');
             $type = array_key_first($honors) ?? 'pathfinder_honor';
             $converted[$type] ??= ['template' => $type, 'meta' => []];
             $converted[$type]['meta']['is_obsolete'] = true;
@@ -149,6 +154,7 @@ final class NormalizedTemplateMigration
                     . PageTemplates::json($details), 0, $error);
             }
             if (isset($combined[$type]) && $combined[$type] !== $template) {
+                if ($revision !== null) continue;
                 $differences = array_keys(array_filter($template['meta'], static fn (mixed $value, string $field): bool =>
                     $combined[$type]['meta'][$field] !== $value, ARRAY_FILTER_USE_BOTH));
                 throw new \RuntimeException("O template $type já existe com dados diferentes nos campos: "
@@ -168,6 +174,7 @@ final class NormalizedTemplateMigration
             if (trim($part) === '') continue;
             $pair = explode('=', $part, 2);
             if (count($pair) !== 2) {
+                if ($revision !== null) continue;
                 $part = trim($part);
                 if (($name === 'especialidade' && $slug === 'Especialidade-de-Desenho-e-Pintura' && $revision === 2 && $part === 'Possui')
                     || ($name === 'biografia' && $slug === 'Harry-Fenner' && $revision === 11 && str_starts_with($part, 'O Registro Histórico'))) {
@@ -222,9 +229,10 @@ final class NormalizedTemplateMigration
         return $value === '?' ? '' : $value;
     }
 
-    private static function scalar(array $fields, string $key): string
+    private static function scalar(array $fields, string $key, bool $historical = false): string
     {
         $values = array_values(array_unique($fields[$key] ?? []));
+        if (count($values) > 1 && $historical) return '';
         if (count($values) > 1) throw new \RuntimeException("Valores conflitantes para $key.");
         return $values[0] ?? '';
     }
@@ -236,37 +244,41 @@ final class NormalizedTemplateMigration
             . PageTemplates::json(array_intersect_key($fields, array_flip($unknown))));
     }
 
-    private static function honor(array $fields, string $type): array
+    private static function honor(array $fields, string $type, bool $historical): array
     {
         if (isset($fields['nivele'])) {
             $fields['nivel'] = array_merge($fields['nivel'] ?? [], $fields['nivele']);
             unset($fields['nivele']);
         }
-        self::checkFields($fields, ['clube', 'area', 'cod', 'icone', 'nivel', 'ano', 'origem', 'cores']);
-        $area = strtoupper(self::scalar($fields, 'area'));
-        $colors = strtoupper(self::scalar($fields, 'cores'));
+        if (!$historical) self::checkFields($fields, ['clube', 'area', 'cod', 'icone', 'nivel', 'ano', 'origem', 'cores']);
+        $area = strtoupper(self::scalar($fields, 'area', $historical));
+        $colors = strtoupper(self::scalar($fields, 'cores', $historical));
         $master = $type === 'pathfinder_honor' && $area === 'ME';
-        if ($master && $colors === '') throw new \RuntimeException('Mestrado sem Cores para identificar a área.');
-        if (!$master && $colors !== '' && $colors !== $area) {
+        if (!$historical && $master && $colors === '') throw new \RuntimeException('Mestrado sem Cores para identificar a área.');
+        if (!$historical && !$master && $colors !== '' && $colors !== $area) {
             throw new \RuntimeException('Paleta legada diferente da área.');
         }
-        $meta = ['area_code' => $master ? $colors : $area, 'code' => self::scalar($fields, 'cod'),
-            'icon' => self::scalar($fields, 'icone')];
+        $meta = ['area_code' => $master ? $colors : $area, 'code' => self::scalar($fields, 'cod', $historical),
+            'icon' => self::scalar($fields, 'icone', $historical)];
         if ($meta['code'] === '-') $meta['code'] = '';
         if ($type === 'adventurer_honor') {
+            if ($historical) return $meta;
             foreach (['nivel', 'ano', 'origem'] as $key) {
-                if (self::scalar($fields, $key) !== '') throw new \RuntimeException("Campo $key sem destino em Aventureiros.");
+                if (self::scalar($fields, $key, $historical) !== '') throw new \RuntimeException("Campo $key sem destino em Aventureiros.");
             }
             return $meta;
         }
-        $origin = self::scalar($fields, 'origem');
+        $origin = self::scalar($fields, 'origem', $historical);
         $meta['origin_institution'] = match ($origin) {
             '-', '' => '',
             default => self::ORIGINS[str_replace('_', ' ', Database::id($origin))] ?? $origin,
         };
-        if (strcasecmp($origin, 'SDf') === 0) throw new \RuntimeException('Instituição de origem SDf requer revisão.');
-        $meta['level'] = self::scalar($fields, 'nivel');
-        $meta['year'] = self::scalar($fields, 'ano');
+        if (strcasecmp($origin, 'SDf') === 0) {
+            if (!$historical) throw new \RuntimeException('Instituição de origem SDf requer revisão.');
+            $meta['origin_institution'] = '';
+        }
+        $meta['level'] = self::scalar($fields, 'nivel', $historical);
+        $meta['year'] = self::scalar($fields, 'ano', $historical);
         $meta['master'] = $master;
         foreach (['code', 'level', 'year'] as $key) {
             if ($meta[$key] === '-') $meta[$key] = '';
@@ -276,7 +288,8 @@ final class NormalizedTemplateMigration
 
     private static function person(array $fields, string $slug, ?int $revision): array
     {
-        self::checkFields($fields, ['nome', 'foto', 'nascimento', 'morte', 'feitos', 'cargo', 'mandato', 'antecessor', 'sucessor']);
+        $historical = $revision !== null;
+        if (!$historical) self::checkFields($fields, ['nome', 'foto', 'nascimento', 'morte', 'feitos', 'cargo', 'mandato', 'antecessor', 'sucessor']);
         $lists = [];
         foreach (['cargo', 'mandato', 'antecessor', 'sucessor'] as $key) {
             $lists[$key] = array_map(self::emptyPlaceholder(...), preg_split('~\[\[[^\]]*\]\](*SKIP)(*F)|,~u', implode(',', $fields[$key] ?? [])));
@@ -285,40 +298,47 @@ final class NormalizedTemplateMigration
         for ($i = 0; $i < max(array_map('count', $lists)); $i++) {
             $values = array_map(static fn (array $items): string => $items[$i] ?? '', $lists);
             if (!array_filter($values, static fn (string $value): bool => $value !== '')) continue;
-            if ($values['cargo'] === '') throw new \RuntimeException('Mandato, antecessor ou sucessor sem cargo correspondente.');
+            if ($values['cargo'] === '') {
+                if ($historical) continue;
+                throw new \RuntimeException('Mandato, antecessor ou sucessor sem cargo correspondente.');
+            }
             try {
                 $term = $values['mandato'];
                 if ($slug === 'Luther-Warren' && $revision === 8 && $term === 'Primeirio mandato') $term = '';
-                [$start, $end] = self::term($term);
+                [$start, $end] = self::term($term, $historical);
             } catch (\RuntimeException $error) {
                 throw new \RuntimeException('Mandato do cargo ' . ($i + 1) . ': ' . $error->getMessage(), 0, $error);
             }
             $positions[] = ['title' => $values['cargo'], 'start_date' => $start, 'end_date' => $end,
-                'predecessor' => self::personLink($values['antecessor']),
-                'successor' => self::personLink($values['sucessor'])];
+                'predecessor' => self::personLink($values['antecessor'], $historical),
+                'successor' => self::personLink($values['sucessor'], $historical)];
         }
-        return ['photo' => self::scalar($fields, 'foto'), 'birth_date' => self::date(self::scalar($fields, 'nascimento'), 'Nascimento'),
-            'death_date' => self::date(self::scalar($fields, 'morte'), 'Morte'), 'positions' => $positions];
+        return ['photo' => self::scalar($fields, 'foto', $historical), 'birth_date' => self::date(self::scalar($fields, 'nascimento', $historical), 'Nascimento', $historical),
+            'death_date' => self::date(self::scalar($fields, 'morte', $historical), 'Morte', $historical), 'positions' => $positions];
     }
 
-    private static function personLink(string $value): string
+    private static function personLink(string $value, bool $historical): string
     {
         if (preg_match('~^\[\[([^\]|]+)\]\]$~u', $value, $match)) return trim($match[1]);
-        if (str_contains($value, '|') || str_contains($value, '[[')) throw new \RuntimeException('Link biográfico com texto ou destino separado.');
+        if (str_contains($value, '|') || str_contains($value, '[[')) {
+            if ($historical) return '';
+            throw new \RuntimeException('Link biográfico com texto ou destino separado.');
+        }
         return $value;
     }
 
-    private static function term(string $value): array
+    private static function term(string $value, bool $historical): array
     {
         if (strcasecmp($value, 'atual') === 0) return ['', ''];
         // The legacy ordinal labels a dated term but does not change its boundaries.
         $value = preg_replace('~\h+\(\d+[º°]\h+mandato\)$~iu', '', $value);
         $parts = preg_split('~\s+(?:a|até)\s+|\s*[–—]\s*|\s+-\s+|(?<=\d{4})-(?=\d{4}$|atual$)~iu', $value, 2);
         $end = trim($parts[1] ?? '');
-        return [self::date(trim($parts[0])), strcasecmp($end, 'atual') === 0 ? '' : self::date($end)];
+        return [self::date(trim($parts[0]), historical: $historical),
+            strcasecmp($end, 'atual') === 0 ? '' : self::date($end, historical: $historical)];
     }
 
-    private static function date(string $value, string $field = 'Data'): string
+    private static function date(string $value, string $field = 'Data', bool $historical = false): string
     {
         if (in_array($value, ['', '-', '?'], true)) return '';
         if (preg_match('~^\d{4}(?:-\d{2}(?:-\d{2})?)?$~D', $value)) return $value;
@@ -334,6 +354,7 @@ final class NormalizedTemplateMigration
             $date = sprintf('%s-%02d', $m[3], $months[$m[2]] + 1);
             return $m[1] === '' ? $date : $date . sprintf('-%02d', $m[1]);
         }
+        if ($historical) return '';
         throw new \RuntimeException("$field sem conversão segura: " . PageTemplates::json($value) . ".");
     }
 }
