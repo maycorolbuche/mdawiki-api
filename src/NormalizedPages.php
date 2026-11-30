@@ -179,7 +179,7 @@ final class NormalizedPages
     private function render(array $page, mixed $source, array $templates): array
     {
         $this->validateSource($source);
-        return $this->renderer->render(PageTemplates::renderSource($templates) . $source, $page['slug'], false, isset($page['id']) ? (int) $page['id'] : null);
+        return $this->renderer->render($source, $page['slug'], false, isset($page['id']) ? (int) $page['id'] : null, $templates);
     }
 
     private function validateSource(mixed $source): void
