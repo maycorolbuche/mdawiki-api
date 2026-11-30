@@ -626,13 +626,15 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     $html = $preview->body['data']['html'] ?? '';
     check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
         'Campos opcionais vazios devem aparecer com hífen.');
-    $missing = array_replace($meta, ['icon' => '']);
-    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $missing]]], $csrf)->status === 422,
-        'O ícone continua obrigatório.');
+    $withoutIcon = array_replace($meta, ['icon' => '']);
+    $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
+    $html = $preview->body['data']['html'] ?? '';
+    check($preview->status === 200 && str_contains($html, 'templ_especialidade_')
+        && substr_count($html, '<img ') === 1, 'Uma especialidade sem ícone deve mostrar apenas o emblema do clube.');
 
     foreach ([false, true] as $obsolete) {
-        $withoutArea = array_replace($meta, ['area_code' => '', 'is_obsolete' => $obsolete]);
+        $withoutArea = array_replace($meta, ['area_code' => '', 'icon' => '', 'is_obsolete' => $obsolete]);
         if ($kind === 'pathfinder_honor') $withoutArea['master'] = true;
         $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
             ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
