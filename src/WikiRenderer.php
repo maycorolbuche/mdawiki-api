@@ -132,7 +132,7 @@ final class WikiRenderer
                             $target = $page['slug'] ?? $slug;
                             $meta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $name, 'hash' => ''];
                             $class = $page ? '' : ' class="link_nok text-danger"';
-                            return '<dd><a' . $class . ' href="' . self::e($this->config['frontend_url'] . '/' . rawurlencode($target) . '/')
+                            return '<dd class="col-7"><a' . $class . ' href="' . self::e($this->config['frontend_url'] . '/' . rawurlencode($target) . '/')
                                 . '">' . $match[1] . '</a></dd>';
                         }, $biography);
                 }
