@@ -165,7 +165,7 @@ final class PageTemplates
 
     private static function person(array $meta): string
     {
-        $html = '<div class="biography border border-secondary rounded p-2">';
+        $html = '<div class="biography border rounded p-2">';
         if ($meta['photo'] !== '') $html .= '{{Imagem:' . $meta['photo'] . '}}';
         foreach (['birth_date' => ['Nascimento', '<i class="bi bi-star-fill"></i>'], 'death_date' => ['Morte', '†']] as $key => [$label, $icon]) {
             if ($meta[$key] !== '') {
