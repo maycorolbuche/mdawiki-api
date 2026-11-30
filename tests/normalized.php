@@ -533,12 +533,14 @@ $templatePage = '/v1/pages/Modelo-Estruturado';
 $personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
     'birth_date' => '1827-11-26', 'death_date' => '1915-07-16', 'achievements' => ['Feito antigo'],
     'positions' => [['title' => 'Cargo A', 'start_date' => '2001', 'end_date' => '2003'],
-        ['title' => 'Cargo B', 'start_date' => '2015-01', 'predecessor' => 'Antecessor ainda sem página']]]];
+        ['title' => 'Cargo B da [[EspéciAlidade Teste]] e [[Entidade ausente|Entidade]]', 'start_date' => '2015-01', 'predecessor' => 'Antecessor ainda sem página']]]];
 $honorTemplate = ['template' => 'adventurer_honor', 'meta' => ['area_code' => 'AM', 'code' => 15, 'icon' => 'Sample', 'is_obsolete' => true]];
 $models = [$personTemplate, $honorTemplate];
 $draft = ['source' => 'Texto sem marcações', 'templates' => $models];
 $previewed = $auth->handle('POST', $templatePage . '/preview', [], $origin, $draft, $csrf);
 check($previewed->status === 200 && str_contains($previewed->body['data']['html'], 'Cargo B')
+    && str_contains($previewed->body['data']['html'], '<a href="https://example.test/' . rawurlencode('EspéciAlidade-Teste') . '/">EspéciAlidade Teste</a>')
+    && str_contains($previewed->body['data']['html'], '<a class="link_nok text-danger" href="https://example.test/Entidade-ausente/">Entidade</a>')
     && str_contains($previewed->body['data']['html'], '26 de novembro de 1827')
     && str_contains($previewed->body['data']['html'], '16 de julho de 1915')
     && str_contains($previewed->body['data']['html'], 'Janeiro de 2015')
@@ -552,11 +554,11 @@ $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
 check(str_contains($article['html'], '015') && str_contains($article['html'], 'Descontinuada')
     && str_contains($article['html'], 'realidade dos aventureiros de nossa')
     && strpos($article['html'], 'Descontinuada') < strpos($article['html'], 'templ_especialidade_avt')
-    && str_contains($article['html'], 'Cargo A'), 'Os templates devem ser publicados com o artigo.');
+    && str_contains($article['html'], 'Cargo A') && str_contains($article['html'], '/Entidade-ausente/'), 'Os templates devem ser publicados com o artigo.');
 $templateEditor = $auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data'];
 check($templateEditor['source'] === $draft['source']
     && array_column($templateEditor['templates'], 'template') === ['adventurer_honor', 'person']
-    && array_column($templateEditor['templates'][1]['meta']['positions'], 'title') === ['Cargo B', 'Cargo A'],
+    && array_column($templateEditor['templates'][1]['meta']['positions'], 'title') === ['Cargo B da [[EspéciAlidade Teste]] e [[Entidade ausente|Entidade]]', 'Cargo A'],
     'O editor deve receber o texto original e os templates na ordem definida.');
 $duplicate = $auth->handle('PUT', $templatePage, [], $origin,
     ['title' => 'Modelo', 'source' => $draft['source'], 'base_version' => $templateEditor['base_version'],

@@ -119,21 +119,35 @@ final class WikiRenderer
                     return $result;
                 };
                 // Insert generated HTML after PRE rules have processed the wiki source.
+                $biographyLink = function (string $escapedTarget, string $escapedLabel) use (&$meta): string {
+                    $name = html_entity_decode($escapedTarget, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    try {
+                        [$slug, $identifier] = PageSlugs::fromTitle($name, '');
+                    } catch (\RuntimeException) {
+                        return '';
+                    }
+                    $page = NormalizedPageRepository::lookup($this->db, $slug);
+                    $target = $page['slug'] ?? $slug;
+                    $meta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $name, 'hash' => ''];
+                    $class = $page ? '' : ' class="link_nok text-danger"';
+                    return '<a' . $class . ' href="' . self::e($this->config['frontend_url'] . '/' . rawurlencode($target) . '/')
+                        . '">' . $escapedLabel . '</a>';
+                };
                 foreach ($biographies as &$biography) {
                     $biography = preg_replace_callback('~<dd class="biography-person-link">([^<]+)</dd>~u',
-                        function (array $match) use (&$meta): string {
-                            $name = html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                            try {
-                                [$slug, $identifier] = PageSlugs::fromTitle($name, '');
-                            } catch (\RuntimeException) {
-                                return $match[0];
-                            }
-                            $page = NormalizedPageRepository::lookup($this->db, $slug);
-                            $target = $page['slug'] ?? $slug;
-                            $meta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $name, 'hash' => ''];
-                            $class = $page ? '' : ' class="link_nok text-danger"';
-                            return '<dd class="col-7"><a' . $class . ' href="' . self::e($this->config['frontend_url'] . '/' . rawurlencode($target) . '/')
-                                . '">' . $match[1] . '</a></dd>';
+                        static function (array $match) use ($biographyLink): string {
+                            $link = $biographyLink($match[1], $match[1]);
+                            return $link === '' ? $match[0] : '<dd class="col-7">' . $link . '</dd>';
+                        }, $biography);
+                    $biography = preg_replace_callback('~<dd class="col-7 biography-position-title">([^<]*)</dd>~u',
+                        static function (array $match) use ($biographyLink): string {
+                            // The title has already been HTML-escaped, including wiki delimiters.
+                            $title = preg_replace_callback('~&#91;&#91;((?:(?!&#91;|&#93;|&#124;).)+)(?:&#124;((?:(?!&#91;|&#93;).)+))?&#93;&#93;~u',
+                                static function (array $link) use ($biographyLink): string {
+                                    $target = trim($link[1]);
+                                    return $biographyLink($target, $link[2] ?? $target) ?: $link[0];
+                                }, $match[1]);
+                            return '<dd class="col-7">' . $title . '</dd>';
                         }, $biography);
                 }
                 unset($biography);

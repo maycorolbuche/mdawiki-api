@@ -215,7 +215,7 @@ final class PageTemplates
             }
         }
         foreach ($meta['positions'] as $position) {
-            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7">' . self::escape($position['title']) . '</dd>';
+            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7 biography-position-title">' . self::escape($position['title']) . '</dd>';
             $dates = array_filter([$position['start_date'], $position['end_date']]);
             if ($dates !== []) {
                 $html .= '<dt class="col-5">Mandato:</dt><dd class="col-7">' . implode(' a ', array_map(self::localizedDate(...), $dates)) . '</dd>';
