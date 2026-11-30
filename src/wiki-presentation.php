@@ -306,7 +306,7 @@ function page_templates($conteudo, $page)
 			. "<tr class='backg2'>"
 			. (@$vls["icone"] <> "" ? "<td><img src='imagem@" . str_to_url(@$vls["icone"]) . "!img' width=100></td>" : "")
 			. "<td>"
-			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisao_Sul_Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos $clubName de nossa divis&atilde;o.</i>"
+			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisão-Sul-Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos $clubName de nossa divis&atilde;o.</i>"
 			. (@$vls["termino"] <> "" ? "<br><br><div style='text-align:right;'><i>Especialidade descontinuada em " . @$vls["termino"] . "</i></div>" : "")
 			. "</td>"
 			. "</tr>"
