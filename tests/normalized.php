@@ -531,13 +531,20 @@ check($migratedRows === $db->query("SELECT revision_number, source, category_ids
 
 $templatePage = '/v1/pages/Modelo-Estruturado';
 $personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
-    'positions' => [['title' => 'Cargo A', 'start_date' => '2001', 'end_date' => '2003'], ['title' => 'Cargo B']]]];
+    'birth_date' => '1827-11-26', 'death_date' => '1915-07-16', 'achievements' => ['Feito antigo'],
+    'positions' => [['title' => 'Cargo A', 'start_date' => '2001', 'end_date' => '2003'],
+        ['title' => 'Cargo B', 'start_date' => '2015-01', 'predecessor' => 'Antecessor ainda sem página']]]];
 $honorTemplate = ['template' => 'adventurer_honor', 'meta' => ['area_code' => 'AM', 'code' => 15, 'icon' => 'Sample', 'is_obsolete' => true]];
 $models = [$personTemplate, $honorTemplate];
 $draft = ['source' => 'Texto sem marcações', 'templates' => $models];
 $previewed = $auth->handle('POST', $templatePage . '/preview', [], $origin, $draft, $csrf);
 check($previewed->status === 200 && str_contains($previewed->body['data']['html'], 'Cargo B')
-    && str_contains($previewed->body['data']['html'], '<div class="biography"><h4>Pessoa de Teste</h4>')
+    && str_contains($previewed->body['data']['html'], '26 de novembro de 1827')
+    && str_contains($previewed->body['data']['html'], '16 de julho de 1915')
+    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015')
+    && str_contains($previewed->body['data']['html'], 'class="link_nok text-danger"')
+    && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
+    && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
@@ -548,7 +555,8 @@ check(str_contains($article['html'], '015') && str_contains($article['html'], 'D
     && str_contains($article['html'], 'Cargo A'), 'Os templates devem ser publicados com o artigo.');
 $templateEditor = $auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data'];
 check($templateEditor['source'] === $draft['source']
-    && array_column($templateEditor['templates'], 'template') === ['adventurer_honor', 'person'],
+    && array_column($templateEditor['templates'], 'template') === ['adventurer_honor', 'person']
+    && array_column($templateEditor['templates'][1]['meta']['positions'], 'title') === ['Cargo B', 'Cargo A'],
     'O editor deve receber o texto original e os templates na ordem definida.');
 $duplicate = $auth->handle('PUT', $templatePage, [], $origin,
     ['title' => 'Modelo', 'source' => $draft['source'], 'base_version' => $templateEditor['base_version'],
