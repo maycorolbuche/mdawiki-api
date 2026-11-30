@@ -6,10 +6,11 @@ namespace MDAWiki;
 final class PageTemplates
 {
     private const FIELDS = [
-        'pathfinder_honor' => ['area_code', 'code', 'icon', 'level', 'year', 'origin_institution', 'color_scheme', 'is_obsolete'],
+        'pathfinder_honor' => ['area_code', 'code', 'icon', 'level', 'year', 'origin_institution', 'is_obsolete'],
         'adventurer_honor' => ['area_code', 'code', 'icon', 'color_scheme', 'is_obsolete'],
         'person' => ['display_name', 'photo', 'birth_date', 'death_date', 'achievements', 'positions'],
     ];
+    private const PATHFINDER_AREAS = ['HM', 'CS', 'EN', 'AR', 'AP', 'HD', 'AM', 'AM-EB', 'AA', 'AD'];
     private const POSITION_FIELDS = ['title', 'start_date', 'end_date', 'predecessor', 'successor'];
 
     public function __construct(private Database $db) {}
@@ -20,7 +21,7 @@ final class PageTemplates
         foreach ($rows as &$row) {
             $row['meta'] = json_decode($row['meta'], true, flags: JSON_THROW_ON_ERROR);
         }
-        return self::validate($rows);
+        return self::validate($rows, stored: true);
     }
 
     public function save(int $pageId, array $before, array $after): void
@@ -42,13 +43,14 @@ final class PageTemplates
         return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     }
 
-    public static function validate(mixed $items): array
+    public static function validate(mixed $items, bool $stored = false): array
     {
         if (!is_array($items) || !array_is_list($items)) self::invalid();
         $templates = [];
         foreach ($items as $item) {
             $type = $item['template'] ?? null;
             $meta = $item['meta'] ?? null;
+            if ($type === 'pathfinder_honor' && is_array($meta)) unset($meta['color_scheme']);
             if (!is_array($item) || !is_string($type) || !isset(self::FIELDS[$type]) || isset($templates[$type])
                 || !is_array($meta) || array_diff(array_keys($meta), self::FIELDS[$type])) self::invalid();
             $fields = [];
@@ -60,6 +62,14 @@ final class PageTemplates
                     'positions' => self::items($value, self::position(...)),
                     default => self::field($value, $key),
                 };
+            }
+            if ($type === 'pathfinder_honor' && !$stored
+                && (!in_array($fields['area_code'], self::PATHFINDER_AREAS, true)
+                    || !ctype_digit($fields['code'])
+                    || !in_array($fields['level'], ['1', '2', '3'], true)
+                    || !preg_match('~^[1-9][0-9]{3}$~D', $fields['year']))) {
+                throw new HttpError(422, 'invalid_pathfinder_honor',
+                    'Informe uma área válida, um código numérico, nível de 1 a 3 e ano de quatro dígitos.');
             }
             $templates[$type] = ['template' => $type, 'meta' => $fields];
         }
@@ -118,8 +128,10 @@ final class PageTemplates
             $value = $meta[$key] ?? '';
             if ($value !== '' || $key === 'area_code') $values[] = $label . '=' . ($key === 'icon' ? $value : self::escape($value));
         }
-        return '{{Especialidade:' . implode('|', $values) . '}}'
-            . ($meta['is_obsolete'] ? "\n{{Especialidade Obsoleta:}}" : '');
+        $honor = '{{Especialidade:' . implode('|', $values) . '}}';
+        if (!$meta['is_obsolete']) return $honor;
+        $notice = '{{Especialidade Obsoleta:}}';
+        return $type === 'pathfinder_honor' ? $notice . "\n" . $honor : $honor . "\n" . $notice;
     }
 
     private static function person(array $meta): string

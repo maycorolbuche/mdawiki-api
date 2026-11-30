@@ -280,7 +280,7 @@ final class NormalizedPages
             $templates = $currentTemplates;
             if ($restore !== null) {
                 $templates = $body['templates'] === null ? []
-                    : PageTemplates::validate(json_decode($body['templates'], true, flags: JSON_THROW_ON_ERROR));
+                    : PageTemplates::validate(json_decode($body['templates'], true, flags: JSON_THROW_ON_ERROR), stored: true);
             } elseif (array_key_exists('templates', $body)) {
                 $templates = PageTemplates::validate($body['templates']);
             }

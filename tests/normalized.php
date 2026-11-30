@@ -564,3 +564,23 @@ $templateRestore = $auth->handle('POST', $templatePage . '/restore', [], $origin
 check($templateRestore->status === 200
     && count($auth->handle('GET', $templatePage . '/editor', [], $origin)->body['data']['templates']) === 2,
     'A restauração deve recuperar todos os cards.');
+
+$pathfinder = ['template' => 'pathfinder_honor', 'meta' => [
+    'area_code' => 'AA', 'code' => '015', 'level' => '2', 'year' => '2026',
+    'is_obsolete' => true, 'color_scheme' => 'HM',
+]];
+$pathfinderPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+    ['source' => '', 'templates' => [$pathfinder]], $csrf);
+$html = $pathfinderPreview->body['data']['html'] ?? '';
+check($pathfinderPreview->status === 200 && str_contains($html, '015')
+    && str_contains($html, '#3C2415') && !str_contains($html, '#1E90FF')
+    && strpos($html, 'Descontinuada') !== false
+    && strpos($html, 'Descontinuada') < strpos($html, 'templ_especialidade_dbv'),
+    'Desbravadores deve preservar os zeros, usar as cores da área e mostrar o aviso primeiro.');
+foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] as $field => $invalid) {
+    $bad = $pathfinder;
+    $bad['meta'][$field] = $invalid;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        "Desbravadores deve rejeitar um valor inválido para $field.");
+}
