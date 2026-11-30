@@ -119,6 +119,24 @@ final class WikiRenderer
                     return $result;
                 };
                 // Insert generated HTML after PRE rules have processed the wiki source.
+                foreach ($biographies as &$biography) {
+                    $biography = preg_replace_callback('~<dd class="biography-person-link">([^<]+)</dd>~u',
+                        function (array $match) use (&$meta): string {
+                            $name = html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                            try {
+                                [$slug, $identifier] = PageSlugs::fromTitle($name, '');
+                            } catch (\RuntimeException) {
+                                return $match[0];
+                            }
+                            $page = NormalizedPageRepository::lookup($this->db, $slug);
+                            $target = $page['slug'] ?? $slug;
+                            $meta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $name, 'hash' => ''];
+                            $class = $page ? '' : ' class="link_nok text-danger"';
+                            return '<dd><a' . $class . ' href="' . self::e($this->config['frontend_url'] . '/' . rawurlencode($target) . '/')
+                                . '">' . $match[1] . '</a></dd>';
+                        }, $biography);
+                }
+                unset($biography);
                 $html = strtr($html, $biographies);
                 foreach ($biographies as $biography) {
                     if (preg_match('~{{(Imagem:[^{}]+)}}~u', $biography, $photo)) {
