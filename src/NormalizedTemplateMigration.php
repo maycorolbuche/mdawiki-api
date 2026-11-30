@@ -166,9 +166,15 @@ final class NormalizedTemplateMigration
             $pair = explode('=', $part, 2);
             if (count($pair) !== 2) throw new \RuntimeException('Parâmetro legado sem sinal de igual: ' . PageTemplates::json(trim($part)) . '.');
             $key = str_replace('_', ' ', Database::id(trim($pair[0])));
-            $fields[$key][] = trim($pair[1]);
+            $fields[$key][] = self::emptyPlaceholder($pair[1]);
         }
         return $fields;
+    }
+
+    private static function emptyPlaceholder(string $value): string
+    {
+        $value = trim($value);
+        return $value === '?' ? '' : $value;
     }
 
     private static function scalar(array $fields, string $key): string
@@ -228,7 +234,7 @@ final class NormalizedTemplateMigration
         self::checkFields($fields, ['nome', 'foto', 'nascimento', 'morte', 'feitos', 'cargo', 'mandato', 'antecessor', 'sucessor']);
         $lists = [];
         foreach (['cargo', 'mandato', 'antecessor', 'sucessor'] as $key) {
-            $lists[$key] = array_map('trim', preg_split('~\[\[[^\]]*\]\](*SKIP)(*F)|,~u', implode(',', $fields[$key] ?? [])));
+            $lists[$key] = array_map(self::emptyPlaceholder(...), preg_split('~\[\[[^\]]*\]\](*SKIP)(*F)|,~u', implode(',', $fields[$key] ?? [])));
         }
         $positions = [];
         for ($i = 0; $i < max(array_map('count', $lists)); $i++) {
