@@ -567,7 +567,7 @@ check($templateRestore->status === 200
     'A restauração deve recuperar todos os cards.');
 
 $pathfinder = ['template' => 'pathfinder_honor', 'meta' => [
-    'area_code' => 'AA', 'code' => '015', 'level' => '2', 'year' => '2026',
+    'area_code' => 'AA', 'code' => '015', 'level' => '2', 'year' => '2026', 'icon' => 'Sample',
     'is_obsolete' => true, 'color_scheme' => 'HM',
 ]];
 $pathfinderPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
@@ -587,7 +587,7 @@ foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] a
 }
 
 $master = ['template' => 'pathfinder_honor', 'meta' => [
-    'area_code' => 'AM', 'code' => 5, 'level' => '2', 'year' => 2026, 'master' => true,
+    'area_code' => 'AM', 'code' => 5, 'icon' => 'Sample', 'year' => 2026, 'master' => true,
 ]];
 $masterPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
     ['source' => '', 'templates' => [$master]], $csrf);
@@ -607,4 +607,19 @@ foreach (['area_code' => 'ZZ', 'code' => 0] as $field => $invalid) {
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
         ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
         "Aventureiros deve rejeitar um valor inválido para $field.");
+}
+
+foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
+    $meta = ['area_code' => 'AM', 'icon' => 'Sample', 'color_scheme' => 'AR'];
+    $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
+    $html = $preview->body['data']['html'] ?? '';
+    check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
+        'Campos opcionais vazios devem aparecer com hífen.');
+    foreach (['icon', 'area_code'] as $field) {
+        $missing = array_replace($meta, [$field => '']);
+        check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+            ['source' => '', 'templates' => [['template' => $kind, 'meta' => $missing]]], $csrf)->status === 422,
+            "O campo $field deve ser obrigatório.");
+    }
 }
