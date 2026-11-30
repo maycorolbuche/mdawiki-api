@@ -67,17 +67,17 @@ final class PageTemplates
             }
             $validCode = ($fields['code'] ?? '') === '' || preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code']);
             if ($type === 'adventurer_honor' && !$stored
-                && (!in_array($fields['area_code'], self::ADVENTURER_AREAS, true) || $fields['icon'] === '' || !$validCode)) {
+                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::ADVENTURER_AREAS, true)) || $fields['icon'] === '' || !$validCode)) {
                 throw new HttpError(422, 'invalid_adventurer_honor',
-                    'Informe uma área válida e o ícone. Se preenchido, o código deve ser de 1 a 999.');
+                    'Informe o ícone e, se preenchida, uma área válida. Se preenchido, o código deve ser de 1 a 999.');
             }
             if ($type === 'pathfinder_honor' && !$stored
-                && (!in_array($fields['area_code'], self::PATHFINDER_AREAS, true)
+                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::PATHFINDER_AREAS, true))
                     || $fields['icon'] === '' || !$validCode
                     || (!$fields['master'] && !in_array($fields['level'], ['', '1', '2', '3'], true))
                     || ($fields['year'] !== '' && !preg_match('~^[1-9][0-9]{3}$~D', $fields['year'])))) {
                 throw new HttpError(422, 'invalid_pathfinder_honor',
-                    'Informe uma área válida e o ícone. Se preenchidos, use código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
+                    'Informe o ícone e, se preenchida, uma área válida. Se preenchidos, use código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
             }
             if (isset($fields['code']) && ctype_digit($fields['code'])) {
                 $fields['code'] = ltrim($fields['code'], '0') ?: '0';
@@ -135,7 +135,8 @@ final class PageTemplates
                 $biographies[$marker] = self::person($meta);
                 $blocks[] = $marker;
             } else {
-                $blocks[] = self::honor($type, $meta);
+                $honor = self::honor($type, $meta);
+                if ($honor !== '') $blocks[] = $honor;
             }
         }
         return $blocks === [] ? '' : implode("\n\n", $blocks) . "\n\n";
@@ -143,12 +144,16 @@ final class PageTemplates
 
     private static function honor(string $type, array $meta): string
     {
+        $club = $type === 'adventurer_honor' ? 'AVT' : 'DBV';
+        $notice = $meta['is_obsolete'] ? '{{Especialidade Obsoleta:Clube=' . $club . '}}' : '';
+        if ($meta['area_code'] === '') return $notice;
+
         if (ctype_digit($meta['code'])) $meta['code'] = str_pad($meta['code'], 3, '0', STR_PAD_LEFT);
         if ($type === 'pathfinder_honor' && $meta['master']) {
             $meta['color_scheme'] = $meta['area_code'];
             $meta['area_code'] = 'ME';
         }
-        $values = ['Clube=' . ($type === 'adventurer_honor' ? 'AVT' : 'DBV')];
+        $values = ['Clube=' . $club];
         foreach (['area_code' => 'Area', 'code' => 'Cod', 'icon' => 'Icone', 'level' => 'Nivel',
             'year' => 'Ano', 'origin_institution' => 'Origem', 'color_scheme' => 'Cores'] as $key => $label) {
             $value = $meta[$key] ?? '';
@@ -158,9 +163,7 @@ final class PageTemplates
             if ($value !== '' || $key === 'area_code') $values[] = $label . '=' . ($key === 'icon' ? $value : self::escape($value));
         }
         $honor = '{{Especialidade:' . implode('|', $values) . '}}';
-        if (!$meta['is_obsolete']) return $honor;
-        $notice = '{{Especialidade Obsoleta:Clube=' . ($type === 'adventurer_honor' ? 'AVT' : 'DBV') . '}}';
-        return $notice . "\n" . $honor;
+        return $notice === '' ? $honor : $notice . "\n" . $honor;
     }
 
     private static function person(array $meta): string
