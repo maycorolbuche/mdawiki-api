@@ -548,7 +548,9 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
-foreach (['sample' => 'Sample', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
+$db->exec("INSERT INTO images (identifier, slug, title, access_level_id, created_at)
+    VALUES ('foto-previa', 'Foto-Previa', 'Foto Prévia', 1, '2020-01-01')");
+foreach (['foto-previa' => 'Foto-Previa', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
     $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
         'source' => 'Prévia da biografia',
         'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
