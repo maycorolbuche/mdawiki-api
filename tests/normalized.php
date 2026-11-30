@@ -584,3 +584,18 @@ foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] a
         ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
         "Desbravadores deve rejeitar um valor inválido para $field.");
 }
+
+$master = ['template' => 'pathfinder_honor', 'meta' => [
+    'area_code' => 'AM', 'code' => 5, 'level' => '2', 'year' => 2026, 'master' => true,
+]];
+$masterPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
+    ['source' => '', 'templates' => [$master]], $csrf);
+$masterHtml = $masterPreview->body['data']['html'] ?? '';
+check($masterPreview->status === 200 && str_contains($masterHtml, 'ME-005')
+    && str_contains($masterHtml, '#101F5B'), 'Mestrado deve usar ME e a paleta da área selecionada.');
+foreach ([0, 1000] as $invalidCode) {
+    $bad = $master;
+    $bad['meta']['code'] = $invalidCode;
+    check($auth->handle('POST', $templatePage . '/preview', [], $origin,
+        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
+}
