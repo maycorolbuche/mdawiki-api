@@ -537,6 +537,7 @@ $models = [$personTemplate, $honorTemplate];
 $draft = ['source' => 'Texto sem marcações', 'templates' => $models];
 $previewed = $auth->handle('POST', $templatePage . '/preview', [], $origin, $draft, $csrf);
 check($previewed->status === 200 && str_contains($previewed->body['data']['html'], 'Cargo B')
+    && str_contains($previewed->body['data']['html'], '<div class="biography"><h4>Pessoa de Teste</h4>')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
