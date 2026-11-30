@@ -65,17 +65,11 @@ final class PageTemplates
                         && is_int($value) ? (string) $value : $value, $key),
                 };
             }
-            $validCode = ($fields['code'] ?? '') === '' || preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code']);
-            if ($type === 'adventurer_honor' && !$stored
-                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::ADVENTURER_AREAS, true)) || !$validCode)) {
-                throw new HttpError(422, 'invalid_adventurer_honor',
-                    'Se preenchida, informe uma área válida. Se preenchido, o código deve ser de 1 a 999.');
-            }
-            if ($type === 'pathfinder_honor' && !$stored
-                && (($fields['area_code'] !== '' && !in_array($fields['area_code'], self::PATHFINDER_AREAS, true))
-                    || !$validCode
-                    || (!$fields['master'] && !in_array($fields['level'], ['', '1', '2', '3'], true))
-                    || ($fields['year'] !== '' && !preg_match('~^[1-9][0-9]{3}$~D', $fields['year'])))) {
+            if (!$stored && self::invalidHonorFields($type, $fields) !== []) {
+                if ($type === 'adventurer_honor') {
+                    throw new HttpError(422, 'invalid_adventurer_honor',
+                        'Se preenchida, informe uma área válida. Se preenchido, o código deve ser de 1 a 999.');
+                }
                 throw new HttpError(422, 'invalid_pathfinder_honor',
                     'Se preenchida, informe uma área válida. Se preenchidos, use código de 1 a 999, nível de 1 a 3 e ano de quatro dígitos.');
             }
@@ -89,6 +83,49 @@ final class PageTemplates
             $templates[$type] = ['template' => $type, 'meta' => $fields];
         }
         return array_values(array_replace(array_intersect_key(self::FIELDS, $templates), $templates));
+    }
+
+    public static function cleanLegacyRevisionMeta(string $type, array $meta): array
+    {
+        foreach ($meta as $key => $value) {
+            if (is_string($value)) $meta[$key] = self::cleanLegacyField($value, $key);
+        }
+        if ($type === 'person') {
+            $positions = [];
+            foreach ($meta['positions'] as $position) {
+                foreach ($position as $key => $value) $position[$key] = self::cleanLegacyField($value, $key);
+                if ($position['title'] !== '') $positions[] = $position;
+                if (count($positions) === 100) break;
+            }
+            $meta['positions'] = $positions;
+        }
+        foreach (self::invalidHonorFields($type, $meta) as $key) $meta[$key] = '';
+        return $meta;
+    }
+
+    private static function cleanLegacyField(string $value, string $key): string
+    {
+        try {
+            return self::field($value, $key);
+        } catch (HttpError) {
+            return '';
+        }
+    }
+
+    private static function invalidHonorFields(string $type, array $fields): array
+    {
+        if ($type === 'person') return [];
+
+        $areas = $type === 'adventurer_honor' ? self::ADVENTURER_AREAS : self::PATHFINDER_AREAS;
+        $invalid = [
+            'area_code' => ($fields['area_code'] ?? '') !== '' && !in_array($fields['area_code'], $areas, true),
+            'code' => ($fields['code'] ?? '') !== '' && !preg_match('~^0*[1-9][0-9]{0,2}$~D', $fields['code']),
+        ];
+        if ($type === 'pathfinder_honor') {
+            $invalid['level'] = !($fields['master'] ?? false) && !in_array($fields['level'] ?? '', ['', '1', '2', '3'], true);
+            $invalid['year'] = ($fields['year'] ?? '') !== '' && !preg_match('~^[1-9][0-9]{3}$~D', $fields['year']);
+        }
+        return array_keys(array_filter($invalid));
     }
 
     private static function items(mixed $value, callable $parse): array

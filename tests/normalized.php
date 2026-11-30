@@ -722,11 +722,24 @@ foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
         'A migração deve aplicar a correção revisada em ' . $slug . '.');
 }
 try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página', 11);
-    throw new \LogicException('A correção de Mamíferos deve ser restrita à revisão indicada.');
+    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página');
+    throw new \LogicException('Uma página atual deve rejeitar um nível inválido.');
 } catch (\RuntimeException $error) {
     check(str_contains($error->getMessage(), '"level":"100"'), 'Nível inválido em outra página deve continuar visível.');
 }
+[$historySource, $historyTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
+    'Texto{{Especialidade:Area=EN|Cod=010|Nivel=100|Ano=1900|Icone=[[inválido]]|Extra=1|fragmento}}'
+    . '{{Biografia:Nascimento=31/02/1900|Morte=Não sei|Cargo=,Diretor|Mandato=1874,1900 a desconhecido'
+    . '|Antecessor=,[[Página|Rótulo]]|Sucessor=,Nome|Texto=Olá}}', [], 'Outra-Página', 99);
+$historyHonor = $historyTemplates[0]['meta'];
+$historyPerson = $historyTemplates[1]['meta'];
+check($historySource === 'Texto' && $historyHonor['level'] === '' && $historyHonor['icon'] === ''
+    && $historyHonor['code'] === '10' && $historyHonor['year'] === '1900',
+    'No histórico, valores inválidos e parâmetros desconhecidos não devem impedir a migração da especialidade.');
+check($historyPerson['birth_date'] === '' && $historyPerson['death_date'] === ''
+    && $historyPerson['positions'] === [['title' => 'Diretor', 'start_date' => '1900', 'end_date' => '',
+        'predecessor' => '', 'successor' => 'Nome']],
+    'No histórico, deve preservar o cargo e os dados conversíveis e descartar itens sem cargo.');
 [, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
 check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
     && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
@@ -741,7 +754,7 @@ check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'ti
 $legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
 $db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
 $db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute(['{{Especialidade Obsoleta}}Histórico', $legacyPageId]);
+    ->execute(['{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}Histórico', $legacyPageId]);
 $migrationDb = new MDAWiki\Database($db);
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
     && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
