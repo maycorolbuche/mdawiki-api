@@ -215,7 +215,7 @@ function page_templates($conteudo, $page)
 			$tmp .= "<td>&Aacute;rea</td><td>C&oacute;digo</td>";
 			$tmp .= (@$vls["area"] != "ME" ? "<td>N&iacute;vel</td>" : "");
 			$tmp .= "<td>Ano</td><td>Institui&ccedil;&atilde;o de Origem</td>";
-			$tmp .= "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
+			$tmp .= ($vls["icone"] ?? "") === "" ? "" : "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
 			$tmp .= "</tr>";
 			$tmp .= "<tr style=\"background:$cor_bg_b;color:$cor_txt_a;\">";
 			$tmp .= "<td>" . @$vls["area"] . "</td>";
@@ -273,7 +273,7 @@ function page_templates($conteudo, $page)
 			$tmp .= "<tr style=\"background:$cor_bg_a;color:$cor_txt_a;font-weight:bold;\">";
 			$tmp .= "<td rowspan=2 width=50 style='background:$cor_bg_b;padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@Emblema_A1'><img width=95 src='imagem@Emblema_A1!tmpl!img'></a></td>";
 			$tmp .= "<td>&Aacute;rea</td><td>C&oacute;digo</td>";
-			$tmp .= "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
+			$tmp .= ($vls["icone"] ?? "") === "" ? "" : "<td rowspan=2 width=50 style='padding-left:5px;padding-right:5px;'><a border=0 href='{{{url_site}}}imagem@" . str_to_url(@$vls["icone"]) . "'><img width=" . (@$vls["area"] == "ME" ? 115 : 100) . " src='imagem@" . @$vls["icone"] . "!img'></a></td>";
 			$tmp .= "</tr>";
 			$tmp .= "<tr style=\"background:$cor_bg_b;color:$cor_txt_a;\">";
 			$tmp .= "<td>" . @$vls["area"] . " - $area</td>";
