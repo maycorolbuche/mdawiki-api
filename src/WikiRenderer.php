@@ -31,9 +31,9 @@ final class WikiRenderer
         foreach (['url','url_mini','url_cp'] as $key) if (!empty($file[$key])) { $file[$key]=$this->mediaUrl($file[$key]);$base=rtrim($this->config['media_public_url'],'/').'/';if (str_starts_with($file[$key],$base)) $file[$key]=substr($file[$key],strlen($base)); }
         return ['IMAGEM'=>json_encode($file,JSON_UNESCAPED_UNICODE)];
     }
-    public function includes(string $source, array $stack=[]): string {
+    public function includes(string $source, array $stack=[], array &$biographies = []): string {
         if (count($stack)>8) throw new HttpError(422,'include_depth','Limite de páginas incluídas excedido.');
-        return preg_replace_callback('~{{Incluir:([^{}]+)}}~iu',function($m) use($stack) {
+        return preg_replace_callback('~{{Incluir:([^{}]+)}}~iu',function($m) use($stack, &$biographies) {
             [$name,$section]=array_pad(explode('#',trim($m[1]),2),2,''); $id=Database::id($name);
             if (in_array($id,$stack,true)) throw new HttpError(422,'include_cycle','Inclusão circular: '.$name);
             if ($this->config['normalized_editor'] ?? false) {
@@ -48,9 +48,9 @@ final class WikiRenderer
             if ($section==='!') $text=explode('==',$text,2)[0];
             elseif ($section!=='') { $parts=explode('=='.$section.'==',$text,2); $text=explode('==',$parts[1] ?? '',2)[0]; }
             if (isset($row['id']) && ($section === '' || $section === '!')) {
-                $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id'])) . $text;
+                $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id']), $biographies) . $text;
             }
-            return $this->includes($text,[...$stack,$id]);
+            return $this->includes($text,[...$stack,$id], $biographies);
         },$source);
     }
     public const CATEGORY_MARKUP = '~{{Categorias?:([^{}]*)}}~iu';
@@ -77,10 +77,12 @@ final class WikiRenderer
         return $categories;
     }
 
-    public function render(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null): array
+    public function render(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $templates = []): array
     {
-        $rendered = $this->renderDocument($source, $slug, $rawHtml, $pageId);
-        $textSource = self::withoutStyles($source);
+        $biographies = [];
+        $source = PageTemplates::renderSource($templates, $biographies) . $source;
+        $rendered = $this->renderDocument($source, $slug, $rawHtml, $pageId, $biographies);
+        $textSource = self::withoutStyles(str_replace(array_keys($biographies), '', $source));
         // Remove macros before rendering so their generated tables and included pages stay out of the index.
         do {
             $textSource = preg_replace('~{{{[^{}]*}}}|{{[^{}]*}}~u', '', $textSource, -1, $removed) ?? $textSource;
@@ -96,9 +98,9 @@ final class WikiRenderer
         return preg_replace('~<style\b[^>]*>.*?(?:</style\s*>|$)~is', '', $html) ?? $html;
     }
 
-    private function renderDocument(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null): array {
+    private function renderDocument(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $biographies = []): array {
         $source=str_replace(["\r\n","\r"],"\n",$source);
-        $source=$this->includes($source,[Database::id($slug)]);
+        $source=$this->includes($source,[Database::id($slug)], $biographies);
         $meta=['categories'=>[],'links'=>[],'external_links'=>[],'includes'=>[],'templates'=>[],'images'=>[],'videos'=>[],'headings'=>[],'redirect'=>null];
         $meta['categories'] = self::legacyCategories($source);
         preg_match_all('~{{([^{}]+)}}~u',$source,$templates); $meta['templates']=$templates[1];
@@ -116,6 +118,13 @@ final class WikiRenderer
                     $meta['image_refs'][]=['name'=>$title,'id'=>Database::id($title),'url'=>$url,'template'=>str_ends_with($name,'!tmpl')?'S':'N','image_id'=>$result['image_id'] ?? null];
                     return $result;
                 };
+                // Insert generated HTML after PRE rules have processed the wiki source.
+                $html = strtr($html, $biographies);
+                foreach ($biographies as $biography) {
+                    if (preg_match('~{{(Imagem:[^{}]+)}}~u', $biography, $photo)) {
+                        $meta['templates'][] = $photo[1];
+                    }
+                }
                 $html=\MDAWiki\Wiki\page_tabelas($html);
                 $html=\MDAWiki\Wiki\page_templates($html,'');
                 $html=\MDAWiki\Wiki\page_lista_marcadores($html);
