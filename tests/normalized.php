@@ -644,3 +644,41 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
             'Sem área, a ficha deve omitir o cabeçalho e mostrar apenas o aviso quando obsoleta.');
     }
 }
+
+$legacy = "Introdução\n{{Especialidade:\nClube= AVT|Area=AM|Cod=005|Icone=Sample}}\n{{Especialidade Obsoleta}}\n"
+    . "{{Biografia:Foto=Sample|Nascimento=26 de novembro de 1827|Cargo=Diretor|Mandato=2001 a 2003}}\n{{Outro:fica}}";
+[$clean, $structured] = MDAWiki\NormalizedTemplateMigration::extract($legacy, []);
+check(!str_contains($clean, '{{Especialidade') && !str_contains($clean, '{{Biografia')
+    && str_contains($clean, '{{Outro:fica}}'), 'Somente a marcação dos templates desta fase deve ser retirada.');
+check(array_column($structured, 'template') === ['adventurer_honor', 'person']
+    && $structured[0]['meta']['is_obsolete'] && $structured[0]['meta']['code'] === '5'
+    && $structured[1]['meta']['birth_date'] === '1827-11-26'
+    && $structured[1]['meta']['positions'][0]['end_date'] === '2003', 'Os dados legados devem ir para os templates estruturados.');
+[, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
+check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
+    && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
+[, $pathfinderMigration] = MDAWiki\NormalizedTemplateMigration::extract(
+    '{{Especialidade:Area=ME|Cores=AM|Origem=Divisão do Sul do Pacífic}}', []);
+check($pathfinderMigration[0]['template'] === 'pathfinder_honor' && $pathfinderMigration[0]['meta']['master']
+    && $pathfinderMigration[0]['meta']['area_code'] === 'AM'
+    && $pathfinderMigration[0]['meta']['origin_institution'] === 'Divisão Sul do Pacífico', 'Deve reconhecer o mestrado e normalizar a origem legada.');
+$legacyPage = '/v1/pages/Migracao-Templates';
+check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'title' => 'Migração Templates',
+    'base_version' => ''], $csrf)->status === 200, 'A página de teste deve ser criada.');
+$legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
+$db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
+$db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
+    ->execute(['{{Especialidade Obsoleta}}Histórico', $legacyPageId]);
+$migrationDb = new MDAWiki\Database($db);
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
+    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
+    'A simulação não deve gravar os dados.');
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
+    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $clean,
+    'A aplicação deve gravar o artigo sem as marcações migradas.');
+$record = $db->query("SELECT source, templates FROM page_revisions WHERE page_id = $legacyPageId")->fetch(PDO::FETCH_ASSOC);
+check($record['source'] === 'Histórico' && json_decode($record['templates'], true)[0]['template'] === 'pathfinder_honor',
+    'A revisão deve manter os próprios dados, independentes da ficha atual.');
+check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
+    && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
+    'Reexecutar a migração não deve criar revisão.');
