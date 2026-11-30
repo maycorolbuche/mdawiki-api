@@ -300,12 +300,13 @@ function page_templates($conteudo, $page)
 			@$vls["icone"] = remove_acentos(@$vls["icone"]);
 		}
 
+		$clubName = strtoupper($vls["clube"] ?? "") === "AVT" ? "aventureiros" : "desbravadores";
 		$tmp = "<table border=\"0\" cellpadding=\"1\" cellspacing=\"1\" style=\"width: 100%;border:0\">"
 			. "<tr><td " . (@$vls["icone"] <> "" ? "colspan=2" : "") . " style=\"padding:5px;text-align:center;background:#A90101;color:#FFF;font-weight:bold;\">Especialidade Descontinuada</td></tr>"
 			. "<tr class='backg2'>"
 			. (@$vls["icone"] <> "" ? "<td><img src='imagem@" . str_to_url(@$vls["icone"]) . "!img' width=100></td>" : "")
 			. "<td>"
-			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisao_Sul_Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos desbravadores de nossa divis&atilde;o.</i>"
+			. "<i><b>Nota:</b> Esta especialidade n&atilde;o faz mais parte do manual de especialidades da [[Divisao_Sul_Americana|Divis&atilde;o Sul-Americana]], pois foi revisada como obsoleta, ou foi substitu&iacute;da, ou n&atilde;o est&aacute; dentro da realidade dos $clubName de nossa divis&atilde;o.</i>"
 			. (@$vls["termino"] <> "" ? "<br><br><div style='text-align:right;'><i>Especialidade descontinuada em " . @$vls["termino"] . "</i></div>" : "")
 			. "</td>"
 			. "</tr>"
