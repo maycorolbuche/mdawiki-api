@@ -40,9 +40,9 @@ final class NormalizedTemplateMigration
                     }
                     $source = $page['source'] ?? '';
                     $current = $store->load($cursor);
-                    [$clean, $templates] = self::extract($source, $current);
+                    [$clean, $templates] = self::extract($source, $current, $row['slug']);
                     $update = $clean !== $source;
-                    $history = self::migrateRevisions($db, $cursor, $apply);
+                    $history = self::migrateRevisions($db, $cursor, $row['slug'], $apply);
                     if ($apply && $update) {
                         $store->save($cursor, $current, $templates);
                         $db->run('UPDATE pages SET source = ? WHERE id = ?', [$clean, $cursor]);
@@ -63,7 +63,7 @@ final class NormalizedTemplateMigration
         return $failed;
     }
 
-    private static function migrateRevisions(Database $db, int $pageId, bool $apply): int
+    private static function migrateRevisions(Database $db, int $pageId, string $slug, bool $apply): int
     {
         $cursor = $count = 0;
         while ($rows = $db->rows('SELECT id, revision_number, source, templates FROM page_revisions
@@ -73,7 +73,7 @@ final class NormalizedTemplateMigration
                 $source = $row['source'] ?? '';
                 try {
                     $current = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
-                    [$clean, $templates] = self::extract($source, $current);
+                    [$clean, $templates] = self::extract($source, $current, $slug, (int) $row['revision_number']);
                     if ($clean === $source) continue;
                     if ($apply) {
                         $db->run('UPDATE page_revisions SET source = ?, templates = ? WHERE id = ?',
@@ -88,11 +88,11 @@ final class NormalizedTemplateMigration
         return $count;
     }
 
-    public static function extract(string $source, array $current): array
+    public static function extract(string $source, array $current, string $slug = '', ?int $revision = null): array
     {
         $converted = [];
         $obsolete = false;
-        $clean = preg_replace_callback(self::BLOCK, static function (array $match) use (&$converted, &$obsolete): string {
+        $clean = preg_replace_callback(self::BLOCK, static function (array $match) use (&$converted, &$obsolete, $slug, $revision): string {
             $name = mb_strtolower(preg_replace('~\s+~u', ' ', $match[1]));
             if ($name === 'especialidade obsoleta') {
                 // Standalone notices intentionally become an empty pathfinder template.
@@ -106,7 +106,8 @@ final class NormalizedTemplateMigration
                 $parameters = preg_replace('~(?<!\|)\R\h*(?=(?:clube|[aá]rea|cod|[ií]cone|n[ií]vele?|ano|origem|cores)\h*=)~iu',
                     '|', $parameters);
             }
-            $fields = self::fields($parameters);
+            $fields = self::fields($parameters, $name, $slug, $revision);
+            $fields = self::repairReportedFields($fields, $name, $slug, $revision);
             if ($name === 'biografia') {
                 $type = 'person';
                 $meta = self::person($fields);
@@ -156,7 +157,7 @@ final class NormalizedTemplateMigration
         return [$clean, PageTemplates::validate(array_values($combined), stored: true)];
     }
 
-    private static function fields(string $source): array
+    private static function fields(string $source, string $name, string $slug, ?int $revision): array
     {
         $fields = [];
         // Keep pipes inside labeled wiki links together.
@@ -164,9 +165,50 @@ final class NormalizedTemplateMigration
         foreach ($parts as $part) {
             if (trim($part) === '') continue;
             $pair = explode('=', $part, 2);
-            if (count($pair) !== 2) throw new \RuntimeException('Parâmetro legado sem sinal de igual: ' . PageTemplates::json(trim($part)) . '.');
+            if (count($pair) !== 2) {
+                $part = trim($part);
+                if (($name === 'especialidade' && $slug === 'Especialidade-de-Desenho-e-Pintura' && $revision === 2 && $part === 'Possui')
+                    || ($name === 'biografia' && $slug === 'Harry-Fenner' && $revision === 11 && str_starts_with($part, 'O Registro Histórico'))) {
+                    continue;
+                }
+                throw new \RuntimeException('Parâmetro legado sem sinal de igual: ' . PageTemplates::json($part) . '.');
+            }
             $key = str_replace('_', ' ', Database::id(trim($pair[0])));
-            $fields[$key][] = self::emptyPlaceholder($pair[1]);
+            $value = self::emptyPlaceholder($pair[1]);
+            if ($name === 'especialidade') {
+                if ($key === 'cod.') $key = 'cod';
+                $value = preg_replace('~\s+\?+$~u', '', $value);
+                if ($key === 'nivel') $value = preg_replace('~^([0-9]+)\h*-+$~D', '$1', $value);
+                if ($key === 'origem') $value = preg_replace('~\s+~u', ' ', $value);
+            }
+            $fields[$key][] = $value;
+        }
+        return $fields;
+    }
+
+    private static function repairReportedFields(array $fields, string $name, string $slug, ?int $revision): array
+    {
+        if ($name === 'biografia') {
+            if ($slug === 'Alonzo-Jones') {
+                $fields['nascimento'] = array_map(static fn (string $value): string =>
+                    $value === 'Alonzo Jones' ? '1850' : $value, $fields['nascimento'] ?? []);
+            }
+            if ($slug === 'Battle-Creek-College' && $revision === 18) unset($fields['fundacao']);
+            if ($slug === 'Luther-Warren') unset($fields['credito da imagem']);
+            return $fields;
+        }
+
+        [$key, $invalid, $replacement] = match ([$slug, $revision]) {
+            ['Especialidade-de-Fanfarra', 2] => ['area', null, 'AR'],
+            ['Especialidade-de-Mamíferos', 11] => ['nivel', '100', ''],
+            ['Especialidade-de-Mountain-Biking', null] => ['nivel', '5', ''],
+            ['Estudos-da-Natureza-aventureiros', 5] => ['cod', 'EN019', ''],
+            default => [null, null, null],
+        };
+        if ($key !== null && isset($fields[$key])) {
+            $fields[$key] = array_map(static fn (string $value): string =>
+                ($invalid === null ? str_starts_with(strtoupper($value), 'AR ') : $value === $invalid)
+                    ? $replacement : $value, $fields[$key]);
         }
         return $fields;
     }

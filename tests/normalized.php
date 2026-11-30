@@ -680,6 +680,42 @@ try {
     check(str_contains($error->getMessage(), 'Nascimento') && str_contains($error->getMessage(), 'Alonzo Jones'),
         'O diagnóstico da data deve incluir o campo e o valor.');
 }
+$reportedTemplateCases = [
+    ['Alonzo-Jones', null, '{{Biografia:Nascimento=Alonzo Jones}}', ['birth_date' => '1850']],
+    ['Battle-Creek-College', 18, '{{Biografia:Fundação=1874|Nascimento=1900}}', ['birth_date' => '1900']],
+    ['Especialidade-de-Astronomia', 17, '{{Especialidade:Nivel=2---}}', ['level' => '2']],
+    ['Especialidade-de-Aventuras-com-Cristo', 12,
+        "{{Especialidade:Area=AM ?|Cod=016 ?|Icone=AM016 ?|Origem=Associação\r\nGeral|Nivel=1 ?|Ano=1989 ?}}",
+        ['area_code' => 'AM', 'code' => '16', 'icon' => 'AM016', 'origin_institution' => 'Associação Geral',
+            'level' => '1', 'year' => '1989']],
+    ['Especialidade-de-Boa-Conduta-Escolar', 2, '{{Especialidade:Cód.=048}}', ['code' => '48']],
+    ['Especialidade-de-Desenho-e-Pintura', 2, '{{Especialidade:Area=HM|Possui}}', ['area_code' => 'HM']],
+    ['Especialidade-de-Ecologia', 22, "{{Especialidade:Area=EN\r\n?|Origem=Associação Geral ?}}",
+        ['area_code' => 'EN', 'origin_institution' => 'Associação Geral']],
+    ['Especialidade-de-Fanfarra', 2, '{{Especialidade:Area=AR DJYENSMDJFET4|Cod=071}}',
+        ['area_code' => 'AR', 'code' => '71']],
+    ['Especialidade-de-Mamíferos', 11, '{{Especialidade:Nivel=100|Cod=010}}', ['level' => '', 'code' => '10']],
+    ['Especialidade-de-Mordomia', 13, '{{Especialidade:Ano=1986 ?}}', ['year' => '1986']],
+    ['Especialidade-de-Mountain-Biking', null, '{{Especialidade:Nivel=5|Cod=063}}', ['level' => '', 'code' => '63']],
+    ['Especialidade-de-Nós-e-Amarras', 15, "{{Especialidade:Ano=1975\r\n?}}", ['year' => '1975']],
+    ['Especialidade-de-Temperança', 17, '{{Especialidade:Nivel=3 ?}}', ['level' => '3']],
+    ['Estudos-da-Natureza-aventureiros', 5, '{{Especialidade:Clube=AVT|Area=EN|Cod=EN019|Icone=Insetos}}',
+        ['area_code' => 'EN', 'code' => '', 'icon' => 'Insetos']],
+    ['Harry-Fenner', 11, "{{Biografia:Nascimento=1862|O Registro Histórico\r\nTexto legado.}}", ['birth_date' => '1862']],
+    ['Luther-Warren', null, '{{Biografia:Crédito da imagem=Crédito: Centro de Pesquisa Adventista.|Nascimento=1864}}',
+        ['birth_date' => '1864']],
+];
+foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
+    [$cleaned, $converted] = MDAWiki\NormalizedTemplateMigration::extract('Texto' . $source, [], $slug, $revision);
+    check($cleaned === 'Texto' && array_intersect_assoc($expected, $converted[0]['meta']) === $expected,
+        'A migração deve aplicar a correção revisada em ' . $slug . '.');
+}
+try {
+    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página', 11);
+    throw new \LogicException('A correção de Mamíferos deve ser restrita à revisão indicada.');
+} catch (\RuntimeException $error) {
+    check(str_contains($error->getMessage(), '"level":"100"'), 'Nível inválido em outra página deve continuar visível.');
+}
 [, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
 check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
     && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
