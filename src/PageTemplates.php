@@ -122,11 +122,17 @@ final class PageTemplates
     }
 
     // Use the existing honor and image renderers. Text fields are escaped before entering the wiki pipeline.
-    public static function renderSource(array $templates): string
+    public static function renderSource(array $templates, array &$biographies): string
     {
         $blocks = [];
         foreach ($templates as ['template' => $type, 'meta' => $meta]) {
-            $blocks[] = $type === 'person' ? self::person($meta) : self::honor($type, $meta);
+            if ($type === 'person') {
+                $marker = 'MDABIO' . bin2hex(random_bytes(16));
+                $biographies[$marker] = self::person($meta);
+                $blocks[] = $marker;
+            } else {
+                $blocks[] = self::honor($type, $meta);
+            }
         }
         return $blocks === [] ? '' : implode("\n\n", $blocks) . "\n\n";
     }
