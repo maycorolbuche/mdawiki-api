@@ -80,11 +80,16 @@ check($publicImages['Sample']['image'] === 'https://api.example.test/media/' . $
 $db->exec("INSERT INTO pages (identifier, slug, title, plain_text, is_searchable, kind) VALUES
     ('alfa-conteudo', 'Alfa-Conteudo', 'Alfa conteúdo', 'Inclui o termo Navegação.', 1, 'article'),
     ('guia-navegacao', 'Guia-Navegacao', 'Guia de Navegação', '', 1, 'article')");
+$db->exec("INSERT INTO page_media (page_id, image_id, position)
+    SELECT id, 1, 1 FROM pages WHERE identifier = 'guia-navegacao'");
 $firstSearchPage = $normalized->search(['q' => 'navegacao', 'limit' => 1]);
 $secondSearchPage = $normalized->search(['q' => 'navegacao', 'limit' => 1, 'offset' => $firstSearchPage['next_offset']]);
 check(array_column($firstSearchPage['items'], 'slug') === ['Guia-Navegacao'] && $firstSearchPage['next_offset'] === 1
     && array_column($secondSearchPage['items'], 'slug') === ['Alfa-Conteudo'] && $secondSearchPage['next_offset'] === null,
     'A busca deve priorizar o título antes do conteúdo, inclusive na paginação.');
+check($firstSearchPage['items'][0]['image'] === 'https://api.example.test/media/' . $key
+    && $secondSearchPage['items'][0]['image'] === null,
+    'Os resultados da busca devem incluir a capa pública quando disponível.');
 $db->rollBack();
 check($normalized->find('article') === null, 'Resolver páginas apenas pelo identificador atual.');
 $preview = new MDAWiki\Application(static fn () => $normalized, [
