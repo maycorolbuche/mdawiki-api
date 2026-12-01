@@ -109,8 +109,8 @@ final class NormalizedPageRepository implements PageRepository
         }
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($term)) . '%';
         $rows = $this->db->rows('SELECT ' . self::CARD . ', LEFT(p.plain_text, 240) AS description FROM pages p WHERE ' . self::PUBLIC_PAGE
-            . " AND (p.title LIKE ? ESCAPE '!' OR p.plain_text LIKE ? ESCAPE '!') ORDER BY p.title, p.id LIMIT ? OFFSET ?",
-            [$like, $like, $limit + 1, $offset]);
+            . " AND (p.title LIKE ? ESCAPE '!' OR p.plain_text LIKE ? ESCAPE '!') ORDER BY CASE WHEN p.title LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.title, p.id LIMIT ? OFFSET ?",
+            [$like, $like, $like, $limit + 1, $offset]);
         return ['items' => array_map($this->card(...), array_slice($rows, 0, $limit)),
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }
