@@ -45,6 +45,11 @@ check($db->query('SELECT role FROM users WHERE id = 100')->fetchColumn() === 'us
 check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado',
     'Reaplicar o schema não deve apagar páginas.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/002_drop_pages_legacy_identifier.sql'));
+$db->exec('INSERT INTO page_media (page_id, image_id, position, is_template) VALUES (1, 1, 7, 1)');
+$db->exec(file_get_contents(__DIR__ . '/../migrations/005_rename_page_media_to_page_images.sql'));
+check((int) $db->query('SELECT position FROM page_images WHERE page_id = 1 AND image_id = 1 AND is_template = 1')->fetchColumn() === 7,
+    'Renomear a tabela deve preservar os vínculos, suas posições e a marcação de template.');
+$db->exec('DELETE FROM page_images WHERE page_id = 1 AND image_id = 1');
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');
 $db->beginTransaction();
@@ -80,7 +85,7 @@ check($publicImages['Sample']['image'] === 'https://api.example.test/media/' . $
 $db->exec("INSERT INTO pages (identifier, slug, title, plain_text, is_searchable, kind) VALUES
     ('alfa-conteudo', 'Alfa-Conteudo', 'Alfa conteúdo', 'Inclui o termo Navegação.', 1, 'article'),
     ('guia-navegacao', 'Guia-Navegacao', 'Guia de Navegação', '', 1, 'article')");
-$db->exec("INSERT INTO page_media (page_id, image_id, position)
+$db->exec("INSERT INTO page_images (page_id, image_id, position)
     SELECT id, 1, 1 FROM pages WHERE identifier = 'guia-navegacao'");
 $firstSearchPage = $normalized->search(['q' => 'navegacao', 'limit' => 1]);
 $secondSearchPage = $normalized->search(['q' => 'navegacao', 'limit' => 1, 'offset' => $firstSearchPage['next_offset']]);
@@ -186,8 +191,8 @@ check($db->query("SELECT category_id FROM page_categories WHERE page_id = $artic
 $abc = $auth->handle('GET', '/v1/pages/abc', [], $origin);
 check($abc->status === 200 && $abc->body['data']['html'] === ''
     && (int) $abc->body['data']['category_members'][0]['id'] === (int) $articleId, 'Página de categoria vazia ou lista de artigos incorreta.');
-foreach (['page_media' => 'image_id', 'page_links' => 'target_page_id'] as $table => $column) {
-    check($db->query("SELECT $column FROM $table WHERE page_id = $articleId")->fetchAll(PDO::FETCH_COLUMN) === [$table === 'page_media' ? $imageId : $targetId],
+foreach (['page_images' => 'image_id', 'page_links' => 'target_page_id'] as $table => $column) {
+    check($db->query("SELECT $column FROM $table WHERE page_id = $articleId")->fetchAll(PDO::FETCH_COLUMN) === [$table === 'page_images' ? $imageId : $targetId],
         "Vínculo por ID incorreto em $table.");
 }
 foreach (['page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
@@ -237,7 +242,7 @@ $db->exec("UPDATE users SET display_name = 'Editor de teste' WHERE id = 100");
 $missingRoute = '/v1/admin/non-existent-images';
 $db->exec("INSERT INTO images (identifier, slug, title, meta) VALUES ('imagem-ausente', 'Imagem-Ausente', 'Imagem ausente', '{}')");
 $missingId = (int) $db->lastInsertId();
-$db->exec("INSERT INTO page_media (page_id, image_id, position) VALUES ($articleId, $missingId, 999)");
+$db->exec("INSERT INTO page_images (page_id, image_id, position) VALUES ($articleId, $missingId, 999)");
 $db->prepare("INSERT INTO files (sha256, storage_key, mime_type, size_bytes) VALUES (?, ?, 'image/gif', 1)")
     ->execute([str_repeat('f', 64), 'articles/' . str_repeat('f', 64) . '.gif']);
 $unusedFile = (int) $db->lastInsertId();
@@ -261,7 +266,7 @@ check((int) $db->query("SELECT COUNT(*) FROM image_revisions WHERE image_id = $m
     && (int) $db->query("SELECT COUNT(*) FROM files WHERE id = $unusedFile")->fetchColumn() === 0
     && (int) $db->query('SELECT COUNT(*) FROM files WHERE id = 1')->fetchColumn() === 1
     && (int) $db->query("SELECT COUNT(*) FROM images WHERE id = $missingId")->fetchColumn() === 0
-    && (int) $db->query("SELECT COUNT(*) FROM page_media WHERE image_id = $missingId")->fetchColumn() === 0,
+    && (int) $db->query("SELECT COUNT(*) FROM page_images WHERE image_id = $missingId")->fetchColumn() === 0,
     'A exclusão deve remover o cadastro e os vínculos, preservando arquivos compartilhados.');
 $db->exec("INSERT INTO images (identifier, slug, title, meta) VALUES ('sem-revisoes', 'Sem-Revisoes', 'Sem revisões', '{}')");
 $withoutRevisions = (int) $db->lastInsertId();
@@ -298,7 +303,7 @@ $change['source'] = 'Sem vínculos';
 $change['categories'] = [];
 $change['base_version'] = $rebuilt->body['data']['base_version'];
 check($auth->handle('PUT', $slug, [], $origin, $change, $csrf)->status === 200, 'Remoção dos vínculos falhou.');
-foreach (['page_categories', 'page_media', 'page_links', 'page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_categories', 'page_images', 'page_links', 'page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() === 0, "Vínculos antigos em $table.");
 }
 $accountService = new MDAWiki\Accounts(new MDAWiki\Database($db), $session, $authConfig,
@@ -456,7 +461,7 @@ $duplicate = $auth->handle('POST', '/v1/visits', [], $origin, ['slug' => 'Espéc
 check($duplicate->status === 200 && $duplicate->body['data']['counted'] === false, 'Visita repetida na sessão deve ser ignorada.');
 
 $db->prepare('INSERT INTO page_visits (page_id, visited_at) VALUES (?, ?)')->execute([$articleId, time() - 86401]);
-$db->prepare('INSERT INTO page_media (page_id, image_id, position, is_template) VALUES (?, ?, 1, 0)')->execute([$articleId, $imageId]);
+$db->prepare('INSERT INTO page_images (page_id, image_id, position, is_template) VALUES (?, ?, 1, 0)')->execute([$articleId, $imageId]);
 $home = $auth->handle('GET', '/v1/home', [], $origin)->body['data'];
 check((int) $home['top_24h'][0]['views'] === 1 && (int) $home['top_week'][0]['views'] === 2, 'Visita antiga só deve contar no ranking semanal.');
 check(str_contains($home['top_24h'][0]['image'] ?? '', '/media/articles/'), 'O card deve receber a URL da imagem vinculada.');

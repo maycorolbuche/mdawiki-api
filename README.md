@@ -13,7 +13,7 @@ php tests/run.php
 php tests/features.php
 ```
 
-Em produção a raiz HTTP deve apontar exclusivamente para `public/`. `.env`, `src`, `vendor` e `var` ficam fora da raiz pública. A conta do banco precisa de leitura e escrita nas tabelas existentes. A API não executa DDL. Para inicializar uma base normalizada vazia, importe [migrations/001_database.sql](migrations/001_database.sql) antes de publicar.
+Em produção a raiz HTTP deve apontar exclusivamente para `public/`. `.env`, `src`, `vendor` e `var` ficam fora da raiz pública. A conta do banco precisa de leitura e escrita nas tabelas existentes. A API não executa DDL. Para inicializar uma base normalizada vazia, importe [migrations/001_database.sql](migrations/001_database.sql) e aplique as migrations 002 e 005 antes de publicar.
 
 - `GET /v1/pages`, `/v1/pages/{slug}`: exportação pública e artigos, incluindo relações e redirecionamentos.
 - `/v1/auth/*`: sessão/CSRF, login, logout, cadastro, ativação, recuperação e redefinição de senha.

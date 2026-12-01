@@ -15,14 +15,14 @@ $db->pdo->exec('CREATE TABLE files (id INTEGER PRIMARY KEY, storage_key TEXT, si
     CREATE TABLE users (id INTEGER PRIMARY KEY, avatar_filename TEXT);
     CREATE TABLE images (id INTEGER PRIMARY KEY, file_id INTEGER, meta TEXT, slug TEXT, title TEXT, access_level_id INTEGER);
     CREATE TABLE image_revisions (id INTEGER PRIMARY KEY, file_id INTEGER, image_id INTEGER, access_level_id INTEGER);
-    CREATE TABLE page_media (page_id INTEGER, image_id INTEGER);
+    CREATE TABLE page_images (page_id INTEGER, image_id INTEGER);
     CREATE TABLE pages (id INTEGER PRIMARY KEY, slug TEXT, kind TEXT, source TEXT, rendered_html TEXT);
     CREATE TABLE page_revisions (id INTEGER PRIMARY KEY, source TEXT, rendered_html TEXT);
     INSERT INTO files VALUES (1, "articles/linked.png", 5), (2, "articles/unused.png", 5), (3, "articles/missing.png", 5);
     INSERT INTO files VALUES (4, "users/profile.png", 5), (5, "articles/linked-history.png", 5), (6, "articles/unused-history.png", 5);
     INSERT INTO images VALUES (1, 1, "{}", "linked", "Linked", 1), (2, 2, "{}", "unused", "Unused", 1), (3, 3, "{}", "missing", "Missing", 1), (4, NULL, "{}", "historical", "Historical", 1), (5, NULL, "{}", "private", "Private", 5), (6, 1, "{}", "shared", "Shared", 1);
     INSERT INTO image_revisions VALUES (1, 2, 2, 1), (2, 3, 3, 1), (3, 1, 1, 1), (4, 2, 4, 1), (5, 2, 5, 1), (6, 5, 1, 1), (7, 6, 2, 1);
-    INSERT INTO page_media VALUES (1, 1);
+    INSERT INTO page_images VALUES (1, 1);
     INSERT INTO users VALUES (1, "missing.png"), (2, "profile.png");');
 $root = sys_get_temp_dir() . '/mdawiki-admin-files-' . bin2hex(random_bytes(8));
 $config = ['media_root' => $root, 'media_driver' => 'local', 'media_r2' => ['bucket' => 'unused-r2']];
