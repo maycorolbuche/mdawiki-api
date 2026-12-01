@@ -115,6 +115,43 @@ final class NormalizedPageRepository implements PageRepository
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }
 
+    public function catalog(array $query): array
+    {
+        $limit = filter_var($query['limit'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+        $offset = filter_var($query['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 1000000]]);
+        if ($limit === false || $offset === false) {
+            throw new HttpError(422, 'invalid_pagination', 'Paginação inválida.');
+        }
+
+        $type = $query['type'] ?? 'paginas';
+        $public = self::PUBLIC_PAGE . " AND p.kind <> 'image' AND p.slug NOT LIKE '@%'";
+        $pages = 'SELECT p.id, p.slug, COALESCE(p.title, p.slug) AS title FROM pages p WHERE ' . $public;
+        $params = [];
+        $sql = match ($type) {
+            'paginas' => $pages,
+            'categorias' => $pages . ' AND EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)',
+            'paginas_sem_categoria' => $pages . ' AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)',
+            'imagens', 'imagens_inexistentes' => 'SELECT i.id, i.slug, i.title FROM images i WHERE i.access_level_id <= ?'
+                . ($type === 'imagens_inexistentes' ? ' AND i.file_id IS NULL' : ''),
+            'videos' => "SELECT v.id, p.slug, COALESCE(p.title, p.slug) AS title, v.url
+                FROM page_videos v JOIN pages p ON p.id = v.page_id
+                WHERE $public AND v.url IS NOT NULL AND v.url <> '' AND v.error_message IS NULL",
+            'links_inexistentes' => "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,
+                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title
+                FROM page_missing_links m JOIN pages p ON p.id = m.page_id
+                WHERE $public AND NOT EXISTS (
+                    SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
+                ) GROUP BY m.href",
+            default => throw new HttpError(404, 'catalog_not_found', 'Lista não encontrada.'),
+        };
+        if (in_array($type, ['imagens', 'imagens_inexistentes'], true)) {
+            $params[] = $this->maxLevel;
+        }
+        $rows = $this->db->rows($sql . ' ORDER BY title, id LIMIT ? OFFSET ?', [...$params, $limit + 1, $offset]);
+        return ['type' => $type, 'items' => array_slice($rows, 0, $limit),
+            'next_offset' => count($rows) > $limit ? $offset + $limit : null];
+    }
+
     public function statistics(): array
     {
         $row = $this->db->one("SELECT COUNT(*) AS pages, (SELECT COUNT(*) FROM images WHERE access_level_id <= ?) AS images,

@@ -47,6 +47,33 @@ check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Ed
 $db->exec(file_get_contents(__DIR__ . '/../migrations/002_drop_pages_legacy_identifier.sql'));
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');
+$db->beginTransaction();
+$db->exec("INSERT INTO pages (id, identifier, slug, title, is_searchable, kind) VALUES
+    (201, 'categoria-catalogo', 'Categoria-Catalogo', 'Categoria catálogo', 1, 'article'),
+    (202, 'oculta-catalogo', 'Oculta-Catalogo', 'Oculta catálogo', 0, 'article'),
+    (203, '@listas', '@Listas', 'Lista legada', 1, 'article')");
+$db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (1, 201, 1)');
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text) VALUES (1, '/nao-criada', 1, 'Não criada')");
+$db->exec("INSERT INTO page_videos (page_id, position, url) VALUES (1, 1, 'https://www.youtube.com/watch?v=example')");
+$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id) VALUES
+    ('faltando', 'Faltando', 'Imagem ausente', '{}', 1), ('privada', 'Privada', 'Imagem privada', '{}', 5)");
+foreach ([
+    'paginas' => ['Categoria-Catalogo', 'EspéciAlidade-Teste'],
+    'categorias' => ['Categoria-Catalogo'],
+    'paginas_sem_categoria' => ['Categoria-Catalogo'],
+    'imagens' => ['Sample', 'Faltando'],
+    'imagens_inexistentes' => ['Faltando'],
+    'links_inexistentes' => ['nao-criada'],
+    'videos' => ['EspéciAlidade-Teste'],
+] as $type => $expected) {
+    $result = $normalized->catalog(['type' => $type]);
+    $actual = array_column($result['items'], 'slug');
+    sort($expected);
+    sort($actual);
+    check($actual === $expected, 'Resultados inesperados no catálogo ' . $type);
+}
+check($normalized->catalog(['type' => 'paginas', 'limit' => 1])['next_offset'] === 1, 'Paginar o catálogo público.');
+$db->rollBack();
 check($normalized->find('article') === null, 'Resolver páginas apenas pelo identificador atual.');
 $preview = new MDAWiki\Application(static fn () => $normalized, [
     'normalized_read_only' => true, 'origins' => [], 'frontend_url' => 'https://example.test',
