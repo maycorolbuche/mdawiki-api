@@ -47,6 +47,37 @@ check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Ed
 $db->exec(file_get_contents(__DIR__ . '/../migrations/002_drop_pages_legacy_identifier.sql'));
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');
+$db->beginTransaction();
+$db->exec("INSERT INTO pages (id, identifier, slug, title, is_searchable, kind) VALUES
+    (201, 'categoria-catalogo', 'Categoria-Catalogo', 'Categoria catálogo', 1, 'article'),
+    (202, 'oculta-catalogo', 'Oculta-Catalogo', 'Oculta catálogo', 0, 'article'),
+    (203, '@listas', '@Listas', 'Lista legada', 1, 'article')");
+$db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (1, 201, 1)');
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text) VALUES (1, '/nao-criada', 1, 'Não criada')");
+$db->exec("INSERT INTO page_videos (page_id, position, url) VALUES (1, 1, 'https://www.youtube.com/watch?v=example')");
+$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id) VALUES
+    ('faltando', 'Faltando', 'Imagem ausente', '{}', 1), ('privada', 'Privada', 'Imagem privada', '{}', 5)");
+foreach ([
+    'paginas' => ['Categoria-Catalogo', 'EspéciAlidade-Teste'],
+    'categorias' => ['Categoria-Catalogo'],
+    'paginas_sem_categoria' => ['Categoria-Catalogo'],
+    'imagens' => ['Sample', 'Faltando'],
+    'imagens_inexistentes' => ['Faltando'],
+    'links_inexistentes' => ['nao-criada'],
+    'videos' => ['EspéciAlidade-Teste'],
+] as $type => $expected) {
+    $result = $normalized->catalog(['type' => $type]);
+    $actual = array_column($result['items'], 'slug');
+    sort($expected);
+    sort($actual);
+    check($actual === $expected, 'Resultados inesperados no catálogo ' . $type);
+}
+check($normalized->catalog(['type' => 'paginas', 'limit' => 1])['next_offset'] === 1, 'Paginar o catálogo público.');
+$publicImages = array_column($normalized->catalog(['type' => 'imagens'])['items'], null, 'slug');
+check($publicImages['Sample']['image'] === 'https://api.example.test/media/' . $key
+    && $publicImages['Sample']['width'] === 1 && $publicImages['Sample']['extension'] === 'gif'
+    && $publicImages['Faltando']['image'] === null, 'Catálogo público sem dados da galeria.');
+$db->rollBack();
 check($normalized->find('article') === null, 'Resolver páginas apenas pelo identificador atual.');
 $preview = new MDAWiki\Application(static fn () => $normalized, [
     'normalized_read_only' => true, 'origins' => [], 'frontend_url' => 'https://example.test',
@@ -190,6 +221,33 @@ $shownImage = $auth->handle('GET', '/v1/images/Sample', [], $origin)->body['data
 check((int) $shownImage['pages'][0]['id'] === (int) $articleId && $shownImage['meta']['width'] === 1
     && count($shownImage['history']) === 4, 'Imagem sem propriedades, vínculos ou histórico.');
 $db->exec("UPDATE users SET display_name = 'Editor de teste' WHERE id = 100");
+$missingRoute = '/v1/admin/non-existent-images';
+$db->exec("INSERT INTO images (identifier, slug, title, meta) VALUES ('imagem-ausente', 'Imagem-Ausente', 'Imagem ausente', '{}')");
+$missingId = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO files (sha256, storage_key, mime_type, size_bytes) VALUES (?, ?, 'image/gif', 1)")
+    ->execute([str_repeat('f', 64), 'articles/' . str_repeat('f', 64) . '.gif']);
+$unusedFile = (int) $db->lastInsertId();
+$db->exec("INSERT INTO image_revisions (image_id, file_id) VALUES ($missingId, 1), ($missingId, $unusedFile), ($missingId, NULL)");
+$db->exec("UPDATE users SET role = 'user' WHERE id = 100");
+check($auth->handle('GET', $missingRoute, [], $origin)->status === 403, 'Lista de imagens inexistentes exposta.');
+check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $missingId], $csrf)->status === 403,
+    'Usuário sem acesso administrativo conseguiu apagar revisões.');
+$db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
+$missing = $auth->handle('GET', $missingRoute, [], $origin);
+$missingImage = array_column($missing->body['data']['items'] ?? [], null, 'id')[$missingId] ?? null;
+check($missing->status === 200 && (int) ($missingImage['revisions'] ?? 0) === 3,
+    'Imagem sem arquivo não entrou na lista administrativa.');
+check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $missingId], 'invalid')->status === 403,
+    'Exclusão de histórico aceitou CSRF inválido.');
+check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $imageId], $csrf)->status === 409,
+    'Exclusão de histórico aceitou imagem com arquivo atual.');
+check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $missingId], $csrf)->status === 200,
+    'Exclusão do histórico da imagem inexistente falhou.');
+check((int) $db->query("SELECT COUNT(*) FROM image_revisions WHERE image_id = $missingId")->fetchColumn() === 0
+    && (int) $db->query("SELECT COUNT(*) FROM files WHERE id = $unusedFile")->fetchColumn() === 0
+    && (int) $db->query('SELECT COUNT(*) FROM files WHERE id = 1')->fetchColumn() === 1
+    && (int) $db->query("SELECT COUNT(*) FROM images WHERE id = $missingId")->fetchColumn() === 1,
+    'Exclusão não preservou as referências ou deixou registros de histórico sem uso.');
 $upload = $auth->handle('PUT', '/v1/images/Esd', [], $origin, ['data' => $a, 'base_version' => ''], $csrf);
 check($upload->status === 200 && $upload->body['data']['slug'] === 'Esd', 'Envio inicial da imagem falhou.');
 check(count($upload->body['data']['history']) === 1 && $upload->body['data']['history'][0]['url'] === $upload->body['data']['url'],

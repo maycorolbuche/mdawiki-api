@@ -59,17 +59,17 @@ final class Application
             || ($normalized && $method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
             || ($normalized && $method === 'POST' && in_array($path, ['/v1/profile/photo', '/v1/visits'], true))
             || ($normalized && in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
-        $adminRoute = ($this->config['normalized_editor'] ?? false) && in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images'], true);
+        $adminRoute = ($this->config['normalized_editor'] ?? false) && in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images'], true);
         $previewAccountRoute = $previewAccountRoute || $adminRoute;
         if ($normalized && !$previewAccountRoute
-            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
+            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
             return new Response(501, ['error' => ['code' => 'read_only_preview', 'message' => 'A base migrada está em prévia de leitura pública.']], $headers);
         }
         if ($this->features !== null && ($adminRoute || ($normalized ? $previewAccountRoute : (preg_match('~^/v1/(auth/|profile(?:/|$)|media$|search$|catalog$|statistics$|home$|visits$|view/|users(?:/|$))~', $path) || preg_match('~^/v1/pages/[^/]+/(editor|history|preview|restore|rebuild)$~D', $path) || ($method === 'PUT' && str_starts_with($path, '/v1/pages/')))))) {
             if ($method !== 'GET' && $origin === '') return new Response(403, ['error'=>['code'=>'origin_required','message'=>'Origem da solicitação ausente.']], $headers);
             try {
                 $dispatch = fn () => (($this->features)())->handle($method, $path, $query, $body, $csrf, $ip);
-                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages)$|media$|profile/photo$|pages/|images/)~', $path);
+                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images)$|media$|profile/photo$|pages/|images/)~', $path);
                 $response = $mediaWrite ? MediaStorage::withWriteLock($this->config['storage_dir'], $dispatch) : $dispatch();
                 return new Response($response->status,$response->body,$headers+$response->headers,$response->rawBody);
             } catch (Throwable $error) {
@@ -89,11 +89,12 @@ final class Application
         $stage = 'routing';
         $debug = (bool) ($this->config['debug'] ?? false);
         try {
-            if (($this->config['normalized_read_only'] ?? false) && in_array($path, ['/v1/home', '/v1/search', '/v1/statistics'], true)) {
+            if (($this->config['normalized_read_only'] ?? false) && in_array($path, ['/v1/home', '/v1/search', '/v1/statistics', '/v1/catalog'], true)) {
                 $repository = ($this->repository)();
                 try {
                     $data = match ($path) {
                         '/v1/home' => $repository->home(),
+                        '/v1/catalog' => $repository->catalog($query),
                         '/v1/search' => $repository->search($query),
                         '/v1/statistics' => $repository->statistics(),
                     };
@@ -152,7 +153,7 @@ final class Application
 
     private function routes(): array
     {
-        return ['GET /health', 'GET /v1/pages', 'GET /v1/pages/{NOME_URL}'];
+        return ['GET /health', 'GET /v1/catalog', 'GET /v1/pages', 'GET /v1/pages/{NOME_URL}'];
     }
 
     public function present(array $row): array
