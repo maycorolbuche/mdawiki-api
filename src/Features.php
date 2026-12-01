@@ -139,7 +139,7 @@ final class Features
         if (!is_string($term) || mb_strlen($term)>100) throw new HttpError(422,'invalid_search','Busca inválida.');
         if (trim($term)==='') return ['items'=>[],'next_offset'=>null];
         $like='%'.str_replace(['!','%','_'],['!!','!%','!_'],trim($term)).'%';
-        $rows=$this->db->rows("SELECT p.IDENT AS id,p.NOME_URL AS slug,p.NOME AS title,p.CONTEUDO_TXT AS description FROM PAGINAS p WHERE ".$this->publicFilter()." AND (p.NOME LIKE ? ESCAPE '!' OR p.CONTEUDO_TXT LIKE ? ESCAPE '!') ORDER BY p.NOME,p.IDENT LIMIT ? OFFSET ?",[$like,$like,$limit+1,$offset]);
+        $rows=$this->db->rows("SELECT p.IDENT AS id,p.NOME_URL AS slug,p.NOME AS title,p.CONTEUDO_TXT AS description FROM PAGINAS p WHERE ".$this->publicFilter()." AND (p.NOME LIKE ? ESCAPE '!' OR p.CONTEUDO_TXT LIKE ? ESCAPE '!') ORDER BY CASE WHEN p.NOME LIKE ? ESCAPE '!' THEN 0 ELSE 1 END,p.NOME,p.IDENT LIMIT ? OFFSET ?",[$like,$like,$like,$limit+1,$offset]);
         foreach($rows as &$row) $row['description']=mb_substr($row['description'] ?? '',0,240);
         return ['items'=>array_slice($rows,0,$limit),'next_offset'=>count($rows)>$limit?$offset+$limit:null];
     }
