@@ -131,8 +131,10 @@ final class NormalizedPageRepository implements PageRepository
             'paginas' => $pages,
             'categorias' => $pages . ' AND EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)',
             'paginas_sem_categoria' => $pages . ' AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)',
-            'imagens', 'imagens_inexistentes' => 'SELECT i.id, i.slug, i.title FROM images i WHERE i.access_level_id <= ?'
-                . ($type === 'imagens_inexistentes' ? ' AND i.file_id IS NULL' : ''),
+            'imagens' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title, i.meta, f.size_bytes, f.storage_key
+                FROM images i LEFT JOIN files f ON f.id = i.file_id WHERE i.access_level_id <= ?',
+            'imagens_inexistentes' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title
+                FROM images i WHERE i.access_level_id <= ? AND i.file_id IS NULL',
             'videos' => "SELECT v.id, p.slug, COALESCE(p.title, p.slug) AS title, v.url
                 FROM page_videos v JOIN pages p ON p.id = v.page_id
                 WHERE $public AND v.url IS NOT NULL AND v.url <> '' AND v.error_message IS NULL",
@@ -148,7 +150,20 @@ final class NormalizedPageRepository implements PageRepository
             $params[] = $this->maxLevel;
         }
         $rows = $this->db->rows($sql . ' ORDER BY title, id LIMIT ? OFFSET ?', [...$params, $limit + 1, $offset]);
-        return ['type' => $type, 'items' => array_slice($rows, 0, $limit),
+        $items = array_slice($rows, 0, $limit);
+        if ($type === 'imagens') {
+            foreach ($items as &$item) {
+                $meta = json_decode($item['meta'], true) ?? [];
+                $key = $item['storage_key'];
+                $item['image'] = $this->imageUrl($key);
+                $item['width'] = $meta['width'] ?? null;
+                $item['height'] = $meta['height'] ?? null;
+                $item['extension'] = $meta['extension'] ?? ($key ? pathinfo($key, PATHINFO_EXTENSION) : null);
+                unset($item['meta'], $item['storage_key']);
+            }
+            unset($item);
+        }
+        return ['type' => $type, 'items' => $items,
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }
 

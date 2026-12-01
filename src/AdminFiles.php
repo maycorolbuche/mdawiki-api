@@ -21,6 +21,44 @@ final class AdminFiles
             WHERE m.image_id IN (SELECT i.id FROM images i WHERE i.file_id = f.id)
                OR m.image_id IN (SELECT r.image_id FROM image_revisions r WHERE r.file_id = f.id)) AS pages FROM files f';
 
+    public function missingImages(array $query): array
+    {
+        $limit = 50;
+        $offset = filter_var($query['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($offset === false) throw new HttpError(422, 'invalid_pagination', 'Paginação inválida.');
+        $rows = $this->db->rows('SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title,
+                (SELECT COUNT(*) FROM image_revisions r WHERE r.image_id = i.id) AS revisions
+            FROM images i WHERE i.file_id IS NULL ORDER BY title, i.id LIMIT ? OFFSET ?', [$limit + 1, $offset]);
+        return ['items' => array_slice($rows, 0, $limit),
+            'next_offset' => count($rows) > $limit ? $offset + $limit : null];
+    }
+
+    public function purgeMissingImageHistory(array $body): array
+    {
+        $id = filter_var($body['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) throw new HttpError(422, 'invalid_image', 'Imagem inválida.');
+
+        $pdo = $this->db->pdo;
+        $pdo->beginTransaction();
+        try {
+            $lock = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $image = $this->db->one('SELECT file_id FROM images WHERE id = ?' . $lock, [$id]);
+            if (!$image || $image['file_id'] !== null) $this->conflict();
+
+            $fileIds = array_unique(array_column($this->db->rows(
+                'SELECT file_id FROM image_revisions WHERE image_id = ?' . $lock, [$id]), 'file_id'));
+            $this->db->run('DELETE FROM image_revisions WHERE image_id = ?', [$id]);
+            foreach ($fileIds as $fileId) {
+                $this->removeUnreferencedFile($fileId, $lock);
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+        return ['removed' => true];
+    }
+
     public function audit(): array
     {
         $inventory = $this->storage->inventory();
@@ -175,16 +213,8 @@ final class AdminFiles
 
             // The same hash can belong to other images, revisions or an avatar.
             foreach ($fileIds as $fileId) {
-                $file = $this->db->one('SELECT storage_key FROM files WHERE id = ?' . $lock, [$fileId]);
-                $key = $file['storage_key'] ?? '';
-                if (!MediaStorage::managedKey($key)
-                    || $this->db->one('SELECT id FROM images WHERE file_id = ? LIMIT 1' . $lock, [$fileId])
-                    || $this->db->one('SELECT id FROM image_revisions WHERE file_id = ? LIMIT 1' . $lock, [$fileId])
-                    || (str_starts_with($key, 'users/') && $this->db->one(
-                        'SELECT id FROM users WHERE avatar_filename = ? LIMIT 1' . $lock, [substr($key, 6)]))
-                    || $this->directReference($key)) continue;
-                $this->db->run('DELETE FROM files WHERE id = ?', [$fileId]);
-                $objects[] = $key;
+                $key = $this->removeUnreferencedFile($fileId, $lock);
+                if ($key !== null) $objects[] = $key;
             }
             $pdo->commit();
         } catch (\Throwable $error) {
@@ -203,6 +233,21 @@ final class AdminFiles
             }
         }
         return ['removed' => true, 'pending_cleanup' => $pending];
+    }
+
+    private function removeUnreferencedFile(int|string|null $fileId, string $lock): ?string
+    {
+        if ($fileId === null) return null;
+        $file = $this->db->one('SELECT storage_key FROM files WHERE id = ?' . $lock, [$fileId]);
+        $key = $file['storage_key'] ?? '';
+        if (!MediaStorage::managedKey($key)
+            || $this->db->one('SELECT id FROM images WHERE file_id = ? LIMIT 1' . $lock, [$fileId])
+            || $this->db->one('SELECT id FROM image_revisions WHERE file_id = ? LIMIT 1' . $lock, [$fileId])
+            || (str_starts_with($key, 'users/') && $this->db->one(
+                'SELECT id FROM users WHERE avatar_filename = ? LIMIT 1' . $lock, [substr($key, 6)]))
+            || $this->directReference($key)) return null;
+        $this->db->run('DELETE FROM files WHERE id = ?', [$fileId]);
+        return $key;
     }
 
     private function directReference(string $key): bool
