@@ -62,7 +62,7 @@ final class Application
         $adminRoute = ($this->config['normalized_editor'] ?? false) && in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images'], true);
         $previewAccountRoute = $previewAccountRoute || $adminRoute;
         if ($normalized && !$previewAccountRoute
-            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
+            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
             return new Response(501, ['error' => ['code' => 'read_only_preview', 'message' => 'A base migrada está em prévia de leitura pública.']], $headers);
         }
         if ($this->features !== null && ($adminRoute || ($normalized ? $previewAccountRoute : (preg_match('~^/v1/(auth/|profile(?:/|$)|media$|search$|catalog$|statistics$|home$|visits$|view/|users(?:/|$))~', $path) || preg_match('~^/v1/pages/[^/]+/(editor|history|preview|restore|rebuild)$~D', $path) || ($method === 'PUT' && str_starts_with($path, '/v1/pages/')))))) {
@@ -89,11 +89,12 @@ final class Application
         $stage = 'routing';
         $debug = (bool) ($this->config['debug'] ?? false);
         try {
-            if (($this->config['normalized_read_only'] ?? false) && in_array($path, ['/v1/home', '/v1/search', '/v1/statistics'], true)) {
+            if (($this->config['normalized_read_only'] ?? false) && in_array($path, ['/v1/home', '/v1/search', '/v1/statistics', '/v1/catalog'], true)) {
                 $repository = ($this->repository)();
                 try {
                     $data = match ($path) {
                         '/v1/home' => $repository->home(),
+                        '/v1/catalog' => $repository->catalog($query),
                         '/v1/search' => $repository->search($query),
                         '/v1/statistics' => $repository->statistics(),
                     };
@@ -152,7 +153,7 @@ final class Application
 
     private function routes(): array
     {
-        return ['GET /health', 'GET /v1/pages', 'GET /v1/pages/{NOME_URL}'];
+        return ['GET /health', 'GET /v1/catalog', 'GET /v1/pages', 'GET /v1/pages/{NOME_URL}'];
     }
 
     public function present(array $row): array
