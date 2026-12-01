@@ -33,7 +33,7 @@ final class AdminFiles
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }
 
-    public function purgeMissingImageHistory(array $body): array
+    public function removeMissingImage(array $body): array
     {
         $id = filter_var($body['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($id === false) throw new HttpError(422, 'invalid_image', 'Imagem inválida.');
@@ -48,6 +48,8 @@ final class AdminFiles
             $fileIds = array_unique(array_column($this->db->rows(
                 'SELECT file_id FROM image_revisions WHERE image_id = ?' . $lock, [$id]), 'file_id'));
             $this->db->run('DELETE FROM image_revisions WHERE image_id = ?', [$id]);
+            $this->db->run('DELETE FROM page_media WHERE image_id = ?', [$id]);
+            $this->db->run('DELETE FROM images WHERE id = ?', [$id]);
             foreach ($fileIds as $fileId) {
                 $this->removeUnreferencedFile($fileId, $lock);
             }

@@ -224,6 +224,7 @@ $db->exec("UPDATE users SET display_name = 'Editor de teste' WHERE id = 100");
 $missingRoute = '/v1/admin/non-existent-images';
 $db->exec("INSERT INTO images (identifier, slug, title, meta) VALUES ('imagem-ausente', 'Imagem-Ausente', 'Imagem ausente', '{}')");
 $missingId = (int) $db->lastInsertId();
+$db->exec("INSERT INTO page_media (page_id, image_id, position) VALUES ($articleId, $missingId, 999)");
 $db->prepare("INSERT INTO files (sha256, storage_key, mime_type, size_bytes) VALUES (?, ?, 'image/gif', 1)")
     ->execute([str_repeat('f', 64), 'articles/' . str_repeat('f', 64) . '.gif']);
 $unusedFile = (int) $db->lastInsertId();
@@ -246,8 +247,14 @@ check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $missingId], $c
 check((int) $db->query("SELECT COUNT(*) FROM image_revisions WHERE image_id = $missingId")->fetchColumn() === 0
     && (int) $db->query("SELECT COUNT(*) FROM files WHERE id = $unusedFile")->fetchColumn() === 0
     && (int) $db->query('SELECT COUNT(*) FROM files WHERE id = 1')->fetchColumn() === 1
-    && (int) $db->query("SELECT COUNT(*) FROM images WHERE id = $missingId")->fetchColumn() === 1,
-    'Exclusão não preservou as referências ou deixou registros de histórico sem uso.');
+    && (int) $db->query("SELECT COUNT(*) FROM images WHERE id = $missingId")->fetchColumn() === 0
+    && (int) $db->query("SELECT COUNT(*) FROM page_media WHERE image_id = $missingId")->fetchColumn() === 0,
+    'A exclusão deve remover o cadastro e os vínculos, preservando arquivos compartilhados.');
+$db->exec("INSERT INTO images (identifier, slug, title, meta) VALUES ('sem-revisoes', 'Sem-Revisoes', 'Sem revisões', '{}')");
+$withoutRevisions = (int) $db->lastInsertId();
+check($auth->handle('POST', $missingRoute, [], $origin, ['id' => $withoutRevisions], $csrf)->status === 200
+    && (int) $db->query("SELECT COUNT(*) FROM images WHERE id = $withoutRevisions")->fetchColumn() === 0,
+    'Imagem inexistente sem revisões também deve ser removida.');
 $upload = $auth->handle('PUT', '/v1/images/Esd', [], $origin, ['data' => $a, 'base_version' => ''], $csrf);
 check($upload->status === 200 && $upload->body['data']['slug'] === 'Esd', 'Envio inicial da imagem falhou.');
 check(count($upload->body['data']['history']) === 1 && $upload->body['data']['history'][0]['url'] === $upload->body['data']['url'],

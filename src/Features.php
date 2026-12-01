@@ -37,7 +37,7 @@ final class Features
                     $data = $images->list($query);
                 } elseif ($path === '/v1/admin/non-existent-images') {
                     $files = new AdminFiles($this->db, $this->config, $this->normalizedPages());
-                    $data = $method === 'POST' ? $files->purgeMissingImageHistory($body) : $files->missingImages($query);
+                    $data = $method === 'POST' ? $files->removeMissingImage($body) : $files->missingImages($query);
                 } elseif ($path === '/v1/admin/pages') {
                     $pages = new AdminPages($this->db);
                     $data = $method === 'POST' ? $pages->remove($body) : $pages->list($query);
