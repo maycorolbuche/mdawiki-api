@@ -6,7 +6,7 @@ namespace MDAWiki;
 final class NormalizedPageRepository implements PageRepository
 {
     private const PUBLIC_PAGE = "p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1 AND p.kind <> 'system'";
-    private const COVER_IMAGE = '(SELECT f.storage_key FROM page_media m
+    private const COVER_IMAGE = '(SELECT f.storage_key FROM page_images m
             JOIN images i ON i.id = m.image_id JOIN files f ON f.id = i.file_id
             WHERE m.page_id = p.id AND COALESCE(m.is_template, 0) = 0 AND i.access_level_id <= ?
             ORDER BY m.position, m.id LIMIT 1)';
