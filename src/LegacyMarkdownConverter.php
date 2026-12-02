@@ -137,10 +137,12 @@ final class LegacyMarkdownConverter
                 $blocks[] = $block[1];
             } elseif (trim($line) === ':::') {
                 array_pop($blocks);
-            } elseif (trim($line) === '' && end($blocks) === 'alinhamento') {
+            } elseif (trim($line) === '') {
                 $previous = $lines[$i - 1] ?? '';
                 $next = $lines[$i + 1] ?? '';
-                if (str_starts_with($previous, ':::alinhamento') || trim($next) === ':::') continue;
+                if (str_starts_with($previous, '::incluir[') && str_starts_with($next, ':::alinhamento{')) continue;
+                if (end($blocks) === 'alinhamento'
+                    && (str_starts_with($previous, ':::alinhamento') || trim($next) === ':::')) continue;
             }
             $result[] = $line;
         }
