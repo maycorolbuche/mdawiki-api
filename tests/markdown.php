@@ -120,4 +120,8 @@ $chronology = $converter->convert("{|class=\"tabela-artigo\"\n|!!-\n|Ano\n|Event
 $chronologyHtml = $wiki->renderMarkdown($chronology, 'Cronologia')['html'];
 check(str_contains($chronology, '| 1950 | Primeiro evento. Segundo evento. Terceiro evento. |')
     && str_contains($chronologyHtml, '<td>1949</td>'), 'A tabela deve preservar todas as células com texto em várias linhas.');
+$ideals = $converter->convert("*Veja também: [[História dos Ideais]]-//-\n\n==Aventureiros==\nLinha um-//-Linha dois.");
+$idealsHtml = $wiki->renderMarkdown($ideals, 'Ideais');
+check(!str_contains($idealsHtml['text'], '\\') && preg_match('~<br\s*/?>\s*Linha dois\.~', $idealsHtml['html']) === 1,
+    'A quebra final da lista não deve virar barra literal, mas as quebras internas devem continuar funcionando.');
 echo "Markdown OK\n";
