@@ -5,12 +5,25 @@ namespace MDAWiki;
 
 final class MarkdownRevisionMigration
 {
-    public static function run(Database $db, bool $apply, callable $report): void
+    public static function forPage(Database $db, int $pageId): int
     {
+        $revision = $db->one('SELECT * FROM page_revisions WHERE page_id = ? LIMIT 1', [$pageId]);
+        if (!isset($revision['source_format'])) return 0;
+
+        $converted = 0;
+        self::run($db, true, static function () use (&$converted): void { $converted++; }, $pageId);
+        return $converted;
+    }
+
+    public static function run(Database $db, bool $apply, callable $report, ?int $pageId = null): void
+    {
+        $scope = $pageId === null ? '' : ' AND page_id = ?';
+        $ownsTransaction = $apply && !$db->pdo->inTransaction();
         $after = 0;
         while ($rows = $db->rows("SELECT id, page_id, revision_number, source FROM page_revisions
-            WHERE id > ? AND source_format = 'wiki' ORDER BY id LIMIT 100", [$after])) {
-            if ($apply) $db->pdo->beginTransaction();
+            WHERE id > ? AND source_format = 'wiki'$scope ORDER BY id LIMIT 100",
+            $pageId === null ? [$after] : [$after, $pageId])) {
+            if ($ownsTransaction) $db->pdo->beginTransaction();
             try {
                 foreach ($rows as $row) {
                     $after = $row['id'];
@@ -22,13 +35,13 @@ final class MarkdownRevisionMigration
                     $report(['id' => $row['id'], 'page_id' => $row['page_id'], 'revision' => $row['revision_number'],
                         'status' => $usesLegacyFence ? 'legacy_block' : ($apply ? 'converted' : 'ready')]);
                 }
-                if ($apply) $db->pdo->commit();
+                if ($ownsTransaction) $db->pdo->commit();
             } catch (\Throwable $error) {
-                if ($apply) $db->pdo->rollBack();
+                if ($ownsTransaction) $db->pdo->rollBack();
                 throw $error;
             }
         }
-        if ($apply) {
+        if ($apply && $pageId === null) {
             $pending = $db->one("SELECT id FROM page_revisions WHERE source_format <> 'markdown' LIMIT 1");
             if ($pending) throw new \RuntimeException('Ainda há revisões com formato pendente.');
             $db->pdo->exec('ALTER TABLE page_revisions DROP COLUMN source_format');

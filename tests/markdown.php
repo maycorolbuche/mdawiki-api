@@ -57,13 +57,24 @@ check(preg_match('~</template>\s*</no_text>\s*<p>Introdução\.</p>~u', $rendere
 $db->pdo->exec("CREATE TABLE page_revisions (
     id INTEGER PRIMARY KEY, page_id INT, revision_number INT, source TEXT, rendered_html TEXT, source_format TEXT);
     INSERT INTO page_revisions VALUES (1, 1, 1, '==Título==', '<h2>Título</h2>', 'wiki'),
-        (2, 1, 2, '{{Macro sem conversão}}', '<p>HTML histórico</p>', 'wiki'),
+        (2, 2, 1, '{{Macro sem conversão}}', '<p>HTML histórico</p>', 'wiki'),
         (3, 1, 3, '**Markdown existente**', '<strong>Markdown existente</strong>', 'markdown');");
 $report = [];
 $record = static function (array $row) use (&$report): void { $report[] = $row['status']; };
 \MDAWiki\MarkdownRevisionMigration::run($db, false, $record);
 check($report === ['ready', 'legacy_block'] && $db->one('SELECT source FROM page_revisions WHERE id = 1')['source'] === '==Título==',
     'A simulação deve relatar blocos legados e manter as revisões intactas.');
+$db->pdo->beginTransaction();
+check(\MDAWiki\MarkdownRevisionMigration::forPage($db, 1) === 1
+    && $db->one('SELECT source FROM page_revisions WHERE id = 1')['source'] === '## Título'
+    && $db->one('SELECT source_format FROM page_revisions WHERE id = 2')['source_format'] === 'wiki',
+    'A conversão por página deve atingir apenas as revisões do artigo escolhido.');
+$db->pdo->rollBack();
+check($db->one('SELECT source_format FROM page_revisions WHERE id = 1')['source_format'] === 'wiki',
+    'A conversão por página deve participar da transação do artigo.');
+check(\MDAWiki\MarkdownRevisionMigration::forPage($db, 1) === 1
+    && \MDAWiki\MarkdownRevisionMigration::forPage($db, 1) === 0,
+    'Repetir a conversão deve ignorar revisões já convertidas.');
 \MDAWiki\MarkdownRevisionMigration::run($db, true, static fn (array $row) => null);
 $revisions = $db->rows('SELECT * FROM page_revisions ORDER BY id');
 check(!array_key_exists('source_format', $revisions[0]) && $revisions[0]['source'] === '## Título'
@@ -71,4 +82,6 @@ check(!array_key_exists('source_format', $revisions[0]) && $revisions[0]['source
     && \MDAWiki\MarkdownRevisionSource::legacySource($revisions[1]['source']) === '{{Macro sem conversão}}'
     && $revisions[2]['source'] === '**Markdown existente**',
     'A migração deve preservar o HTML e as revisões já convertidas, e então remover a coluna de formato.');
+check(\MDAWiki\MarkdownRevisionMigration::forPage($db, 1) === 0,
+    'A conversão por página deve funcionar após a remoção da coluna de formato.');
 echo "Markdown OK\n";

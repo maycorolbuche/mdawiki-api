@@ -963,12 +963,18 @@ $pilotPath = '/v1/pages/Piloto-Markdown';
 $wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
 check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => $wikiSource, 'title' => 'Piloto Markdown',
     'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo wiki para o piloto.');
+// Simulate a database where this article still has wiki revisions to migrate.
+$db->exec("ALTER TABLE page_revisions ADD COLUMN source_format VARCHAR(8) NOT NULL DEFAULT 'markdown'");
+$db->prepare("UPDATE page_revisions SET source = ?, source_format = 'wiki' WHERE slug = ?")
+    ->execute([$wikiSource, 'Piloto-Markdown']);
 $markdownMigration = new MDAWiki\MarkdownMigration($migrationDb, $authConfig);
 check($markdownMigration->run('Piloto-Markdown', false, false, false) === 0, 'O piloto deve passar na simulação.');
 check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'A conversão deve gravar o artigo piloto.');
 $editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'];
 check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
     'O editor deve ler o novo formato e a fonte convertida.');
+check($db->query("SELECT source_format FROM page_revisions WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'markdown',
+    'Aplicar a conversão ao artigo deve converter também suas revisões.');
 $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
 check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
 check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');

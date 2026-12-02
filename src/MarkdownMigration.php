@@ -48,7 +48,15 @@ final class MarkdownMigration
 
     private function convert(array $row, bool $apply, bool $showSource): array
     {
-        if ($row['source_format'] !== 'wiki') return ['status'=>'already_markdown'];
+        $pageId = (int) $row['id'];
+        if ($row['source_format'] !== 'wiki') {
+            $result = ['status'=>'already_markdown'];
+            if ($apply) {
+                $result['revisions_converted'] = $this->transaction($row,
+                    fn (): int => MarkdownRevisionMigration::forPage($this->db, $pageId));
+            }
+            return $result;
+        }
         $markdown = $this->converter->convert($row['source'] ?? '');
         if (strlen($markdown) > 500000) throw new \RuntimeException('Markdown excede o limite do editor.');
         $templates = (new PageTemplates($this->db))->load((int) $row['id']);
@@ -59,13 +67,14 @@ final class MarkdownMigration
         if ($differences !== []) return $report + ['status'=>'review', 'differences'=>$differences];
         if (!$apply) return $report + ['status'=>'ready'];
 
-        $this->transaction($row, function () use ($row, $markdown): void {
+        $converted = $this->transaction($row, function () use ($row, $markdown, $pageId): int {
             $this->db->run('INSERT INTO page_markdown_backups (page_id, wiki_source, markdown_hash) VALUES (?, ?, ?)',
                 [$row['id'], $row['source'], hash('sha256', $markdown)]);
             $this->db->run("UPDATE pages SET source = ?, source_format = 'markdown' WHERE id = ?", [$markdown, $row['id']]);
             $this->pages->rebuildCache($row['slug']);
+            return MarkdownRevisionMigration::forPage($this->db, $pageId);
         });
-        return $report + ['status'=>'converted'];
+        return $report + ['status'=>'converted', 'revisions_converted'=>$converted];
     }
 
     private function differences(array $before, array $after): array
@@ -107,7 +116,7 @@ final class MarkdownMigration
         return ['status'=>'rolled_back'];
     }
 
-    private function transaction(array $row, callable $update): void
+    private function transaction(array $row, callable $update): mixed
     {
         $pdo = $this->db->pdo;
         $pdo->beginTransaction();
@@ -116,8 +125,9 @@ final class MarkdownMigration
             if (!$current || $current['source_format'] !== $row['source_format'] || $current['source'] !== $row['source']) {
                 throw new \RuntimeException('A página mudou durante a análise.');
             }
-            $update();
+            $result = $update();
             $pdo->commit();
+            return $result;
         } catch (\Throwable $error) {
             $pdo->rollBack();
             throw $error;

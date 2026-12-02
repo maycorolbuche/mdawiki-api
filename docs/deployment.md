@@ -99,6 +99,17 @@ para localizar cada ocorrência.
 A partir desta versão, `page_revisions.source` armazena Markdown. A coluna de
 formato permanece em `pages`, pois artigos atuais ainda podem usar wiki.
 
+Para converter um artigo com todo o histórico dele em uma execução:
+
+```sh
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Evangelismo --apply
+```
+
+O relatório inclui `revisions_converted`. Reexecutar com o mesmo slug converte
+revisões pendentes mesmo se o artigo já estiver em Markdown. O comando por
+página mantém a coluna de formato das revisões até a conclusão da migração
+global. O rollback do artigo restaura sua fonte e não altera as revisões.
+
 Na base que já recebeu a migration 008, faça backup e execute a rotina com os
 editores e processos que gravam revisões pausados. Implante a API desta versão
 antes de voltar a permitir gravações.
