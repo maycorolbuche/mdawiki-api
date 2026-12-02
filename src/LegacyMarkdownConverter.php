@@ -155,6 +155,8 @@ final class LegacyMarkdownConverter
         $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
         $value = preg_replace('/\{\{Cor:([^{}]+)\}\}(.+?)\{\{\/Cor\}\}/iu', '[$2]{cor=$1}', $value);
         $value = preg_replace('/\{\{TamanhoTexto:([1-7])\}\}(.+?)\{\{\/TamanhoTexto\}\}/iu', '[$2]{tamanho=$1}', $value);
+        // A trailing legacy break would become a literal backslash at the end of a Markdown block.
+        $value = preg_replace('~(?:-//-\h*)+$~D', '', $value);
         return str_replace(['{Sup}', '{Sub}', '-//-'], ['{sup}', '{sub}', "\\\n"], $value);
     }
 
