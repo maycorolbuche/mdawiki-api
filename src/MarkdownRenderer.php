@@ -40,11 +40,22 @@ final class MarkdownRenderer
             $operations[$token] = [$kind, $value];
             return $token;
         };
-        $source = MarkdownSyntax::lines($source, static function (string $line) use ($stash): string {
+        $alphabeticalItemIndent = null;
+        $source = MarkdownSyntax::lines($source, static function (string $line) use ($stash, &$alphabeticalItemIndent): string {
+            if ($alphabeticalItemIndent !== null && trim($line) !== '') {
+                $indent = strspn($line, ' ');
+                if ($indent === $alphabeticalItemIndent + 2 && preg_match('/^ *[-+*][ \t]+\S/', $line)) {
+                    // Accept a bullet aligned under the space after the alphabetical marker.
+                    $line = ' ' . $line;
+                } elseif ($indent <= $alphabeticalItemIndent) {
+                    $alphabeticalItemIndent = null;
+                }
+            }
             if (preg_match('/^( *)([a-z]|[IVXLCDM]+)\.([ \t]+)(\S.*)$/D', $line, $m)) {
                 $roman = ctype_upper($m[2]);
                 $start = $roman ? self::roman($m[2]) : ord($m[2]) - 96;
                 if ($start > 0) {
+                    $alphabeticalItemIndent = !$roman && $m[1] !== '' ? strlen($m[1]) : null;
                     $marker = '1)';
                     return $m[1] . $marker . str_repeat(' ', max(1, strlen($m[2]) + 2 - strlen($marker)))
                         . $stash($roman ? 'roman' : 'alpha', (string) $start) . $m[4];

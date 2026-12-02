@@ -84,4 +84,17 @@ check(!array_key_exists('source_format', $revisions[0]) && $revisions[0]['source
     'A migração deve preservar o HTML e as revisões já convertidas, e então remover a coluna de formato.');
 check(\MDAWiki\MarkdownRevisionMigration::forPage($db, 1) === 0,
     'A conversão por página deve funcionar após a remoção da coluna de formato.');
+foreach ([5, 6] as $indent) {
+    $bullets = str_repeat(' ', $indent);
+    $source = "4. Participar de atividades:\n   a. Primeiro\n   g. Assistir as reunioes\n"
+        . $bullets . "- Comparar a presença\n" . $bullets . "- Fazer visitas\n5. Pesquisar";
+    $rendered = $wiki->renderMarkdown($source, 'Evangelismo');
+    $doc = new DOMDocument();
+    $doc->loadHTML($rendered['html']);
+    $xpath = new DOMXPath($doc);
+    check($xpath->query('//ol/li/ol[@type="a"]/li/ul/li')->length === 2
+        && $xpath->query('//ol/li/ol[@type="a"]/li/ul/ancestor::li[1]')->item(0)?->firstChild->textContent === "Assistir as reunioes\n",
+        'Os marcadores devem ficar dentro do item alfabético, inclusive com recuo de cinco espaços.');
+}
+
 echo "Markdown OK\n";
