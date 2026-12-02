@@ -124,4 +124,9 @@ $ideals = $converter->convert("*Veja também: [[História dos Ideais]]-//-\n\n==
 $idealsHtml = $wiki->renderMarkdown($ideals, 'Ideais');
 check(!str_contains($idealsHtml['text'], '\\') && preg_match('~<br\s*/?>\s*Linha dois\.~', $idealsHtml['html']) === 1,
     'A quebra final da lista não deve virar barra literal, mas as quebras internas devem continuar funcionando.');
+$spacing = $converter->convert("==Divisões==\n{{Incluir:Divisões#!}}\n{{Direita}}[[Divisões|Saiba mais]]{{/Direita}}\n\n\n==Hierarquia==");
+check($spacing === "## Divisões\n\n::incluir[/Divisões]{parte=introducao}\n\n:::alinhamento{lado=direita}\n[Saiba mais](/Divisões)\n:::\n\n## Hierarquia\n",
+    'A conversão deve compactar o espaçamento externo e interno do alinhamento.');
+$codeSpacing = $converter->convert("[codigo]linha 1\n\n\nlinha 2[/codigo]");
+check(str_contains($codeSpacing, "linha 1\n\n\nlinha 2"), 'As linhas vazias de um bloco de código devem ser preservadas.');
 echo "Markdown OK\n";
