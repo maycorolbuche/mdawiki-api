@@ -67,3 +67,29 @@ Em uma base existente, pause o tráfego e as rotinas da API, aplique
 [`005_rename_page_media_to_page_images.sql`](../migrations/005_rename_page_media_to_page_images.sql)
 uma vez na base normalizada e publique a versão que usa `page_images` antes
 de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrangeiras.
+
+## Piloto do editor Markdown
+
+Instale as dependências pelo `composer.lock` e aplique
+`migrations/008_page_source_format.sql` na base normalizada de teste antes de
+ativar esta versão da API. Publique o front compatível em seguida. Defina
+`MARKDOWN_NEW_PAGES=true` para oferecer Markdown na criação de artigos. Artigos
+existentes usam o valor de `source_format`.
+
+O conversor aceita o slug de uma página ou percorre a base em lotes. A saída é
+JSON por linha. `ready` indica que o conversor encontrou equivalência nas
+verificações automáticas. `review` aponta uma marcação pendente ou uma diferença.
+Confira a apresentação dos artigos piloto em uma cópia da base.
+
+```sh
+php bin/migrate-pages-markdown.php > simulacao.ndjson
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --show-source
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --apply
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --rollback
+```
+
+`--apply` grava apenas páginas aptas e guarda a fonte original por página.
+`--rollback` exige um slug e a fonte Markdown ainda com o hash da conversão.
+Ambos reconstroem as relações pelo fluxo da API. O histórico anterior é
+preservado. O código de saída é 1 quando há páginas para revisar. Use o relatório
+para localizar cada ocorrência.

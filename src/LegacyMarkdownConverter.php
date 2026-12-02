@@ -1,0 +1,256 @@
+<?php
+declare(strict_types=1);
+
+namespace MDAWiki;
+
+final class LegacyMarkdownConverter
+{
+    public function convert(string $source): string
+    {
+        $source = str_replace(["\r\n", "\r"], "\n", $source);
+        $tokens = [];
+        $prefix = 'mdaconverter' . bin2hex(random_bytes(8));
+        $protect = static function (string $value) use (&$tokens, $prefix): string {
+            $token = $prefix . count($tokens) . 'x';
+            $tokens[$token] = $value;
+            return $token;
+        };
+        $source = preg_replace_callback('~\[codigo\](.*?)\[/codigo\]|/\*(.*?)\*/~isu', static function (array $m) use ($protect): string {
+            if (isset($m[2])) return "\n" . $protect('<!-- ' . str_replace(['--', "\n"], ['–', ' '], trim($m[2])) . ' -->') . "\n";
+            preg_match_all('/`+/', $m[1], $runs);
+            $fence = str_repeat('`', max([2, ...array_map('strlen', $runs[0])]) + 1);
+            return "\n\n" . $protect($fence . "\n" . trim($m[1], "\n") . "\n" . $fence) . "\n\n";
+        }, $source);
+        if (preg_match('/<\/?[a-z][a-z0-9]*(?:\s|>)/i', $source)) {
+            throw new \RuntimeException('HTML no conteúdo requer revisão.');
+        }
+        $source = preg_replace_callback('/\{\{(Imagem|Incluir|Video|Refer[eê]ncias|Mais Links):\s*(.*?)\}\}/isu',
+            function (array $m) use ($protect): string {
+                $name = Database::id($m[1]);
+                $value = trim($m[2]);
+                return match ($name) {
+                    'imagem' => $protect($this->image($value)),
+                    'incluir' => "\n\n" . $protect($this->include($value)) . "\n\n",
+                    'video' => "\n\n" . $protect($this->video($value)) . "\n\n",
+                    'referencias' => "\n\n" . $protect($this->references($value)) . "\n\n",
+                    'mais_links' => "\n\n" . $protect($this->related($value)) . "\n\n",
+                };
+            }, $source);
+        $source = preg_replace_callback('/^\h*\{\{Cor:(#[0-9a-f]{3,8}|[a-z]{1,20})\}\}\h*$\n(.*?)^\h*\{\{\/Cor\}\}\h*$/imsu',
+            static fn (array $m): string => "\n\n" . $protect(':::cor{valor=' . $m[1] . '}')
+                . "\n\n" . $m[2] . "\n\n" . $protect(':::') . "\n\n", $source);
+        $source = preg_replace_callback('/\{\{(Imagens|Centro|Direita|Colunas:\d+)\}\}|\{\{\/(Imagens|Centro|Direita|Colunas)\}\}/iu',
+            static function (array $m) use ($protect): string {
+                $name = mb_strtolower($m[1]);
+                $directive = match ($name) {
+                    'imagens' => ':::galeria',
+                    'centro' => ':::alinhamento{lado=centro}',
+                    'direita' => ':::alinhamento{lado=direita}',
+                    '' => ':::',
+                    default => ':::colunas{quantidade=' . substr($name, 8) . '}',
+                };
+                return "\n\n" . $protect($directive) . "\n\n";
+            }, $source);
+        $source = preg_replace_callback('/\{\|(.*?)\|\}/su', fn (array $m): string =>
+            "\n\n" . $protect($this->table($m[1])) . "\n\n", $source);
+        $counters = [];
+        $previous = '';
+        $result = [];
+        $plain = false;
+        foreach (explode("\n", $source) as $line) {
+            if (preg_match('/^([#@%*]*)(?:\[\[([#@%])=(\d+)\]\])?(.*)$/u', $line, $list) && ($list[1] !== '' || $list[2] !== '')) {
+                $plain = false;
+                $levels = $list[1] . $list[2];
+                $depth = strlen($levels) - 1;
+                if ($depth > strlen($previous)) throw new \RuntimeException('Lista com salto de nível: ' . $levels);
+                if ($previous === '' && $result !== [] && end($result) !== '') $result[] = '';
+                $counters = array_slice($counters, 0, $depth + 1);
+                $number = $list[3] !== '' ? (int) $list[3] : (($previous[$depth] ?? '') === $levels[$depth] ? ($counters[$depth] ?? 0) + 1 : 1);
+                if ($depth > 0 && !isset($counters[$depth - 1])) throw new \RuntimeException('Sublista sem item pai.');
+                if ($levels[$depth] === '@' && $number > 26) throw new \RuntimeException('Lista alfabética com mais de 26 posições.');
+                $indent = '';
+                for ($i = 0; $i < $depth; $i++) $indent .= str_repeat(' ', strlen(self::marker($levels[$i], $counters[$i])) + 1);
+                $counters[$depth] = $number;
+                $result[] = $indent . self::marker($levels[$depth], $number) . ' ' . $this->inline(trim($list[4]));
+                $previous = $levels;
+                continue;
+            }
+            if ($previous !== '' && trim($line) !== '') $result[] = '';
+            $previous = '';
+            $counters = [];
+            if (preg_match('/^\s*(={2,6})([^=]+)\1\s*$/u', $line, $m)) {
+                $result[] = str_repeat('#', strlen($m[1])) . ' ' . $this->inline(trim($m[2]));
+            } elseif (trim($line) === '---') {
+                array_push($result, '', '---', '');
+            } else {
+                $isPlain = trim($line) !== '' && !str_starts_with(ltrim($line), $prefix);
+                if ($isPlain && $plain) $result[array_key_last($result)] .= '\\';
+                $plain = $isPlain;
+                $result[] = $this->inline($line);
+                continue;
+            }
+            $plain = false;
+        }
+        $output = implode("\n", $result);
+        if (preg_match('/\{\{[^}\r\n]{0,80}|\[\[[^\]\r\n]{0,80}|\{\||\[\/?codigo\]/iu', $output, $m)) {
+            throw new \RuntimeException('Marcação wiki sem conversão: ' . $m[0]);
+        }
+        $output = strtr($output, $tokens);
+        return trim($output) . (trim($output) === '' ? '' : "\n");
+    }
+
+    private static function marker(string $style, int $number): string
+    {
+        return match ($style) {
+            '*' => '-',
+            '@' => chr(96 + $number) . '.',
+            '%' => self::roman($number) . '.',
+            default => $number . '.',
+        };
+    }
+
+    private static function roman(int $number): string
+    {
+        if ($number < 1 || $number > 3999) throw new \RuntimeException('Número romano fora do intervalo.');
+        $result = '';
+        foreach ([1000=>'M', 900=>'CM', 500=>'D', 400=>'CD', 100=>'C', 90=>'XC', 50=>'L', 40=>'XL', 10=>'X', 9=>'IX', 5=>'V', 4=>'IV', 1=>'I'] as $value => $symbol) {
+            $result .= str_repeat($symbol, intdiv($number, $value));
+            $number %= $value;
+        }
+        return $result;
+    }
+
+    private function inline(string $value): string
+    {
+        $value = preg_replace_callback('/\[\[([^\[\]]+)\]\]/u', function (array $m): string {
+            [$target, $label] = array_pad(explode('|', $m[1], 2), 2, '');
+            return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target) . '](' . $this->destination($target) . ')';
+        }, $value);
+        $value = preg_replace("/'''(.+?)'''/u", '**$1**', $value);
+        $value = preg_replace("/''(.+?)''/u", '*$1*', $value);
+        $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
+        $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
+        $value = preg_replace('/\{\{Cor:([^{}]+)\}\}(.+?)\{\{\/Cor\}\}/iu', '[$2]{cor=$1}', $value);
+        $value = preg_replace('/\{\{TamanhoTexto:([1-7])\}\}(.+?)\{\{\/TamanhoTexto\}\}/iu', '[$2]{tamanho=$1}', $value);
+        return str_replace(['{Sup}', '{Sub}', '-//-'], ['{sup}', '{sub}', "\\\n"], $value);
+    }
+
+    private function destination(string $target): string
+    {
+        $target = trim($target);
+        if (preg_match('~^https?://~i', $target)) return '<' . str_replace([' ', '<', '>'], ['%20', '%3C', '%3E'], $target) . '>';
+        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) return '/i/' . rawurlencode(PageSlugs::fromTitle($match[1], '')[0]);
+        [$name, $fragment] = array_pad(explode('#', $target, 2), 2, '');
+        return ($name === '' ? '' : '/' . rawurlencode(PageSlugs::fromTitle($name, '')[0]))
+            . ($fragment === '' ? '' : '#' . rawurlencode(Database::id($fragment)));
+    }
+
+    private function image(string $value): string
+    {
+        $items = preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value);
+        $name = trim(array_shift($items));
+        $result = '![' . str_replace(['[', ']'], ['\\[', '\\]'], $name) . '](' . $this->destination('imagem@' . $name) . ')';
+        foreach ($items as $item) {
+            [$key, $option] = array_pad(explode('=', trim($item), 2), 2, '');
+            $key = Database::id($key);
+            $result .= match ($key) {
+                'alinhamento' => '{align=' . strtolower(trim($option)) . '}',
+                'largura' => '{width=' . trim($option) . '}',
+                'altura' => '{height=' . trim($option) . '}',
+                'legenda' => '{caption=' . rawurlencode($this->inline($option)) . '}',
+                'link' => '{link=' . rawurlencode(in_array($option, ['*', '-'], true) ? '-' : trim($this->destination($option), '<>')) . '}',
+                default => throw new \RuntimeException('Opção de imagem sem conversão: ' . $key),
+            };
+        }
+        return $result;
+    }
+
+    private function include(string $value): string
+    {
+        if (str_ends_with($value, '#!')) return '::incluir[' . $this->destination(substr($value, 0, -2)) . ']{parte=introducao}';
+        return '::incluir[' . $this->destination($value) . ']';
+    }
+
+    private function video(string $url): string
+    {
+        $parts = explode('|', $url);
+        $url = trim(array_shift($parts));
+        if (MarkdownSyntax::video($url) === null) throw new \RuntimeException('Formato de vídeo sem conversão.');
+        $options = [];
+        foreach ($parts as $part) {
+            [$key, $width] = array_pad(explode('=', $part, 2), 2, '');
+            $name = ['largura'=>'width', 'altura'=>'height'][Database::id($key)] ?? null;
+            if (!$name || !preg_match('/^[1-9]\d{0,3}$/D', trim($width))) throw new \RuntimeException('Dimensão de vídeo inválida.');
+            $options[] = $name . '=' . trim($width);
+        }
+        return '::video[' . $url . ']' . ($options === [] ? '' : '{' . implode(' ', $options) . '}');
+    }
+
+    private function table(string $table): string
+    {
+        if (stripos($table, 'tabela-imgs') !== false || preg_match('/^\|![^!\n]+!/m', $table)) {
+            throw new \RuntimeException('Tabela de imagens ou com estilo próprio requer conferência do layout.');
+        }
+        $rows = preg_split('/^\|!(?:[^!\n]*)!-\s*$/m', $table);
+        $options = trim(array_shift($rows));
+        if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*100%;")?$/iD', $options)) {
+            throw new \RuntimeException('Tabela com opções que exigem revisão.');
+        }
+        $cells = [];
+        foreach ($rows as $row) {
+            $columns = preg_split('/^\|/m', trim($row));
+            if (trim(array_shift($columns)) !== '' || $columns === []) throw new \RuntimeException('Tabela fora do padrão de linhas.');
+            $cells[] = array_map(static fn (string $cell): string => trim($cell), $columns);
+        }
+        $width = count($cells[0] ?? []);
+        if (!$width || count(array_filter($cells, static fn (array $row): bool => count($row) !== $width))) {
+            throw new \RuntimeException('Tabela com número variável de colunas.');
+        }
+        array_splice($cells, 1, 0, [array_fill(0, $width, '---')]);
+        return implode("\n", array_map(fn (array $row): string => '| ' . implode(' | ', array_map(fn (string $cell): string => str_replace('|', '\\|', $this->inline($cell)), $row)) . ' |', $cells));
+    }
+
+    private function references(string $value): string
+    {
+        $title = 'Referências';
+        $items = [];
+        foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+            [$key, $entry] = array_pad(explode('=', trim($part), 2), 2, '');
+            $entry = trim($entry);
+            switch (Database::id(trim($key))) {
+                case 'titulo': $title = $entry; break;
+                case 'texto': $items[] = $this->inline($entry); break;
+                case 'link':
+                    if (!$items) throw new \RuntimeException('Referência sem texto.');
+                    if (preg_match('~^https?://~i', $entry)) $items[array_key_last($items)] .= ' — <' . $entry . '>';
+                    elseif ($entry !== '') $items[array_key_last($items)] .= ' — ' . $this->inline($entry);
+                    break;
+                case '': break;
+                default: throw new \RuntimeException('Referência com parâmetro desconhecido.');
+            }
+        }
+        return '## ' . $title . "\n\n" . implode("\n", array_map(static fn (int $i, string $item): string => ($i + 1) . '. ' . $item, array_keys($items), $items));
+    }
+
+    private function related(string $value): string
+    {
+        $label = 'Veja também';
+        $links = [];
+        foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+            [$key, $entry] = array_pad(explode('=', trim($part), 2), 2, '');
+            $key = Database::id(trim($key));
+            if ($key === '') continue;
+            if ($key === 'texto') {
+                $label = trim($entry);
+            } elseif ($key === 'links' || str_starts_with($key, 'link_')) {
+                foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|,/u', $entry, -1, PREG_SPLIT_NO_EMPTY) as $link) {
+                    $link = trim($link);
+                    if ($link !== '') $links[] = '- ' . $this->inline(str_starts_with($link, '[[') ? $link : '[[' . $link . ']]');
+                }
+            } else {
+                throw new \RuntimeException('Nota de links com parâmetro sem conversão: ' . $key);
+            }
+        }
+        return ":::veja-tambem\n" . $this->inline($label) . "\n\n" . implode("\n", $links) . "\n:::";
+    }
+}

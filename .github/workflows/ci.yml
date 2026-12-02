@@ -31,6 +31,7 @@ jobs:
           TEST_MYSQL_USER: root
           TEST_MYSQL_PASSWORD: test
       - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: php tests/markdown.php
       - run: php tests/mailer.php
       - run: php tests/mail.php
         env:
