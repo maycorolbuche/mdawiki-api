@@ -100,6 +100,19 @@ final class MarkdownRenderer
             $heading->setAttribute('id', $anchor);
             $meta['headings'][] = ['title'=>$title, 'id'=>$anchor, 'level'=>(int) $heading->tagName[1]];
         }
+        $blocks = [];
+        foreach ($xpath->query('.//p|.//a[img]', $root) as $node) {
+            if ($node->tagName === 'p') {
+                $kind = $operations[$node->textContent][0] ?? null;
+                if ($kind === 'close') {
+                    array_pop($blocks);
+                } elseif (in_array($kind, ['galeria', 'veja-tambem', 'alinhamento', 'colunas', 'cor'], true)) {
+                    $blocks[] = $kind;
+                }
+            } elseif (in_array('galeria', $blocks, true)) {
+                $node->setAttribute('class', 'wiki-gallery-item');
+            }
+        }
         foreach (iterator_to_array($xpath->query('.//img', $root)) as $image) {
             $this->image($image, $meta, $operations, $prefix, $converter);
         }
@@ -112,7 +125,7 @@ final class MarkdownRenderer
         }
         $indexRoot = $root->cloneNode(true);
         $index = new DOMXPath($doc);
-        foreach (iterator_to_array($index->query('.//*[contains(concat(" ", normalize-space(@class), " "), " wiki-image-caption ")]', $indexRoot)) as $caption) {
+        foreach (iterator_to_array($index->query('.//*[contains(concat(" ", normalize-space(@class), " "), " wiki-image-caption ") or contains(concat(" ", normalize-space(@class), " "), " wiki-gallery-item ")]', $indexRoot)) as $caption) {
             $caption->parentNode->removeChild($caption);
         }
         $text = $indexRoot->textContent;

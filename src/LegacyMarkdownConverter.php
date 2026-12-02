@@ -96,6 +96,26 @@ final class LegacyMarkdownConverter
             throw new \RuntimeException('Marcação wiki sem conversão: ' . $m[0]);
         }
         $output = strtr($output, $tokens);
+        $output = preg_replace_callback('/^:::galeria\h*\n(.*?)^:::\h*$/ms', function (array $gallery): string {
+            $items = trim($gallery[1], "\n");
+            $items = preg_replace_callback('/^(!\[[^\n]*?\]\([^\s()]+\))((?:\{[^{}\n]+\})+)$/m',
+                static function (array $image): string {
+                    preg_match_all('/\{(link|caption)=([^{}\n]+)\}/', $image[2], $attributes);
+                    $options = array_combine($attributes[1], $attributes[2]);
+                    if (!isset($options['link'], $options['caption'])) return $image[0];
+                    $destination = rawurldecode($options['link']);
+                    if (!preg_match('~^/[\p{L}\p{M}\p{N}/_-]+$~uD', $destination)) return $image[0];
+
+                    $caption = rawurldecode($options['caption']);
+                    $label = preg_replace_callback('/\[([^\]\n]+)\]\(([^()\n]+)\)/', static function (array $link) use ($destination): string {
+                        return Database::id(rawurldecode($link[2])) === Database::id($destination) ? $link[1] : $link[0];
+                    }, $caption);
+                    if ($label === $caption || preg_match('/(?<!\\\\)[\[\]]/', $label)) return $image[0];
+                    $layout = preg_replace('/\{(?:link|caption)=[^{}\n]+\}/', '', $image[2]);
+                    return '[' . $image[1] . $layout . $label . '](' . $destination . ')';
+                }, $items);
+            return ":::galeria\n" . $items . "\n:::";
+        }, $output);
         return trim($output) . (trim($output) === '' ? '' : "\n");
     }
 
