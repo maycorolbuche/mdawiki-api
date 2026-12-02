@@ -11,11 +11,17 @@ final class NormalizedPageRepository implements PageRepository
             WHERE m.page_id = p.id AND COALESCE(m.is_template, 0) = 0 AND i.access_level_id <= ?
             ORDER BY m.position, m.id LIMIT 1)';
     private const SELECT_PAGE = 'SELECT p.id, p.slug, p.title, p.kind, p.rendered_html AS html,
-        p.plain_text AS text, COALESCE(p.rebuilt_at, p.updated_at) AS updated_at, ' . self::COVER_IMAGE . ' AS image
+        p.plain_text AS text, p.rebuilt_at, COALESCE(p.rebuilt_at, p.updated_at) AS updated_at, ' . self::COVER_IMAGE . ' AS image
         FROM pages p';
 
-    public function __construct(private readonly Database $db, private readonly int $maxLevel, private readonly string $mediaUrl, private readonly string $frontendUrl = 'https://mda.wiki.br')
+    public function __construct(private readonly Database $db, private readonly int $maxLevel, private readonly string $mediaUrl, private readonly string $frontendUrl = 'https://mda.wiki.br', private readonly ?\Closure $refresh = null)
     {
+    }
+
+    public static function forPublicRequests(Database $db, array $config): self
+    {
+        return new self($db, (int) $config['public_max_level'], $config['media_public_url'], $config['frontend_url'],
+            static fn (string $slug, string $cutoff) => NormalizedPageRebuild::writer($db, $config)->rebuildCacheIfStale($slug, $cutoff));
     }
 
     public function list(int $limit, string $after): array
@@ -46,12 +52,17 @@ final class NormalizedPageRepository implements PageRepository
         } catch (\RuntimeException) {
             return null;
         }
-        $row = $this->db->one(self::SELECT_PAGE . ' WHERE ' . self::PUBLIC_PAGE
-            . ' AND p.identifier = ?', [$this->maxLevel, $identifier]);
-        if ($row === null) {
-            return null;
+        $sql = self::SELECT_PAGE . ' WHERE ' . self::PUBLIC_PAGE . ' AND p.identifier = ?';
+        $params = [$this->maxLevel, $identifier];
+        $row = $this->db->one($sql, $params);
+        if ($this->refresh !== null && $row !== null && $row['kind'] !== 'image') {
+            $cutoff = date('Y-m-d H:i:s', time() - 3 * 86400);
+            if ($row['rebuilt_at'] === null || $row['rebuilt_at'] < $cutoff) {
+                ($this->refresh)($row['slug'], $cutoff);
+                $row = $this->db->one($sql, $params);
+            }
         }
-        return $this->withRelations($row);
+        return $row === null ? null : $this->withRelations($row);
     }
 
     private function withRelations(array $row): array

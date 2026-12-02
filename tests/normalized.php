@@ -979,3 +979,21 @@ $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['da
 check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
 check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
 check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');
+
+$onDemand = MDAWiki\NormalizedPageRepository::forPublicRequests(new MDAWiki\Database($db), $authConfig);
+$pilotId = (int) $db->query("SELECT id FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn();
+$revisionCount = "SELECT COUNT(*) FROM page_revisions WHERE page_id = $pilotId";
+$beforeRefresh = $db->query($revisionCount)->fetchColumn();
+foreach ([null, '2000-01-01 00:00:00'] as $staleAt) {
+    $db->prepare('UPDATE pages SET rebuilt_at = ?, rendered_html = ? WHERE id = ?')
+        ->execute([$staleAt, '<p>HTML antigo</p>', $pilotId]);
+    $fresh = $onDemand->find('Piloto-Markdown');
+    check(str_contains($fresh['html'], 'Primeiro') && !str_contains($fresh['html'], 'HTML antigo'),
+        'Uma leitura deve responder com o HTML atualizado se o rebuild estiver ausente ou antigo.');
+    check($db->query("SELECT rebuilt_at FROM pages WHERE id = $pilotId")->fetchColumn() > '2000-01-01 00:00:00',
+        'O reprocessamento deve gravar rebuilt_at.');
+}
+$db->prepare('UPDATE pages SET rendered_html = ? WHERE id = ?')->execute(['<p>HTML recente</p>', $pilotId]);
+check(str_contains($onDemand->find('Piloto-Markdown')['html'], 'HTML recente')
+    && $db->query($revisionCount)->fetchColumn() === $beforeRefresh,
+    'Um rebuild recente deve ser reaproveitado e a leitura não deve criar revisão.');

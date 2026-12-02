@@ -5,11 +5,16 @@ namespace MDAWiki;
 
 final class NormalizedPageRebuild
 {
-    public static function run(Database $db, array $config, bool $migrateCategories = false): int
+    public static function writer(Database $db, array $config): NormalizedPages
     {
         $config['normalized_editor'] = true;
         $config['normalized_read_only'] = true;
-        $pages = new NormalizedPages($db, new Accounts($db, new Session(), $config, static fn () => null), new WikiRenderer($db, $config));
+        return new NormalizedPages($db, new Accounts($db, new Session(), $config, static fn () => null), new WikiRenderer($db, $config));
+    }
+
+    public static function run(Database $db, array $config, bool $migrateCategories = false): int
+    {
+        $pages = self::writer($db, $config);
         $filter = "kind <> 'image' AND kind <> 'system'";
         $total = (int) $db->one("SELECT COUNT(*) AS total FROM pages WHERE $filter")['total'];
         fwrite(STDOUT, "Reprocessando {$total} páginas e seus vínculos..." . PHP_EOL);
