@@ -139,9 +139,9 @@ final class LegacyMarkdownConverter
     {
         $target = trim($target);
         if (preg_match('~^https?://~i', $target)) return '<' . str_replace([' ', '<', '>'], ['%20', '%3C', '%3E'], $target) . '>';
-        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) return '/i/' . rawurlencode(PageSlugs::fromTitle($match[1], '')[0]);
+        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) return '/i/' . PageSlugs::fromTitle($match[1], '')[0];
         [$name, $fragment] = array_pad(explode('#', $target, 2), 2, '');
-        return ($name === '' ? '' : '/' . rawurlencode(PageSlugs::fromTitle($name, '')[0]))
+        return ($name === '' ? '' : '/' . PageSlugs::fromTitle($name, '')[0])
             . ($fragment === '' ? '' : '#' . rawurlencode(Database::id($fragment)));
     }
 

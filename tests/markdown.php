@@ -97,4 +97,10 @@ foreach ([5, 6] as $indent) {
         'Os marcadores devem ficar dentro do item alfabético, inclusive com recuo de cinco espaços.');
 }
 
+$accented = $converter->convert('[[Ciência e Saúde#À Pé Firme|Ciência e Saúde]] e [[Atividades Agrícolas]]');
+check($accented === "[Ciência e Saúde](/Ciência-e-Saúde#a_pe_firme) e [Atividades Agrícolas](/Atividades-Agrícolas)\n",
+    'Os slugs internos devem preservar os acentos no Markdown convertido.');
+check(str_contains($wiki->renderMarkdown($accented, 'Teste')['html'], '/Ci%C3%AAncia-e-Sa%C3%BAde#a_pe_firme'),
+    'O link publicado deve continuar navegável e preservar o destino e o fragmento.');
+
 echo "Markdown OK\n";
