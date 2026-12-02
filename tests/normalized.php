@@ -549,6 +549,18 @@ foreach (['Emblema LD1' => 'Emblema-LD1', 'Emblema LD10' => 'Emblema-LD10'] as $
 check(array_column($auth->handle('GET', $groupRoute, [], $origin)->body['data']['pages'], 'slug') === ['Emblema-LD1'],
     'Artigos novos devem entrar automaticamente por palavra inteira. LD10 não corresponde a LD1.');
 
+// A soft-deleted article can still have a junction row from before its content was cleared.
+$db->prepare('UPDATE pages SET source = ? WHERE slug = ?')->execute([" \t\r\n", 'Emblema-LD1']);
+check($auth->handle('GET', $groupRoute, [], $origin)->body['data']['pages'] === [],
+    'Desambiguação deve ocultar um artigo sem conteúdo mesmo com vínculo antigo.');
+check($auth->handle('GET', '/v1/pages/Emblema-LD1', [], $origin)->body['data']['disambiguations'] === [],
+    'Artigo sem conteúdo não deve exibir a nota de desambiguação.');
+$auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'id' => $group->body['data']['id'], 'name' => 'Líder', 'terms' => ['LD1'],
+], $csrf);
+check((int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() === 0,
+    'Recalcular os vínculos não deve incluir artigos sem conteúdo.');
+
 $categoryPage = '/v1/pages/Editor-De-Categorias';
 $initial = $auth->handle('PUT', $categoryPage, [], $origin, [
     'title' => 'Editor de categorias',

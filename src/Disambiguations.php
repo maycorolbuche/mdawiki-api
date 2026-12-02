@@ -5,7 +5,8 @@ namespace MDAWiki;
 
 final class Disambiguations
 {
-    private const ARTICLES = "p.kind = 'article' AND p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1";
+    private const ARTICLES = "p.kind = 'article' AND p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1
+        AND CHAR_LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE(p.source, ''), CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' '))) > 0";
 
     public function __construct(private Database $db)
     {
@@ -37,7 +38,8 @@ final class Disambiguations
     public function forPage(int $pageId): array
     {
         return $this->db->rows('SELECT d.name, d.slug FROM disambiguations d
-            JOIN disambiguation_pages p ON p.disambiguation_id = d.id WHERE p.page_id = ? ORDER BY d.name, d.id', [$pageId]);
+            JOIN disambiguation_pages dp ON dp.disambiguation_id = d.id
+            JOIN pages p ON p.id = dp.page_id WHERE p.id = ? AND ' . self::ARTICLES . ' ORDER BY d.name, d.id', [$pageId]);
     }
 
     public function save(array $body): array
