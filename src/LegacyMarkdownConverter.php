@@ -230,7 +230,13 @@ final class LegacyMarkdownConverter
             throw new \RuntimeException('Tabela com número variável de colunas.');
         }
         array_splice($cells, 1, 0, [array_fill(0, $width, '---')]);
-        return implode("\n", array_map(fn (array $row): string => '| ' . implode(' | ', array_map(fn (string $cell): string => str_replace('|', '\\|', $this->inline($cell)), $row)) . ' |', $cells));
+        return implode("\n", array_map(function (array $row): string {
+            $cells = array_map(function (string $cell): string {
+                // A GFM table row must occupy one source line.
+                return str_replace(["\\\n", "\n", '|'], [' ', ' ', '\\|'], $this->inline($cell));
+            }, $row);
+            return '| ' . implode(' | ', $cells) . ' |';
+        }, $cells));
     }
 
     private function references(string $value): string

@@ -116,4 +116,8 @@ check(str_contains($galleryHtml['html'], 'class="wiki-gallery-item"')
 $honorGallery = $converter->convert("{{Imagens}}\n{{Imagem:AD001|link=Especialidade de Alívio da Fome|Legenda='''AD-001'''-//-[[Especialidade de Alívio da Fome|Alívio da Fome]]}}\n{{/Imagens}}");
 check($honorGallery === ":::galeria\n[![AD001](/i/AD001)**AD-001**Alívio da Fome](/Especialidade-de-Alívio-da-Fome)\n:::\n",
     'A legenda de especialidade deve ter código e nome na mesma linha.');
+$chronology = $converter->convert("{|class=\"tabela-artigo\"\n|!!-\n|Ano\n|Evento\n|!!-\n|1950\n|Primeiro evento.-//-Segundo evento.\nTerceiro evento.\n|!!-\n|1949\n|Evento anterior.\n|}");
+$chronologyHtml = $wiki->renderMarkdown($chronology, 'Cronologia')['html'];
+check(str_contains($chronology, '| 1950 | Primeiro evento. Segundo evento. Terceiro evento. |')
+    && str_contains($chronologyHtml, '<td>1949</td>'), 'A tabela deve preservar todas as células com texto em várias linhas.');
 echo "Markdown OK\n";
