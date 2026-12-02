@@ -42,4 +42,15 @@ check(str_contains($wiki->render('{{Incluir:Alvo#!}}', 'Artigo-Wiki')['html'], '
 check(MarkdownSyntax::video('https://example.org/watch?v=BS91_v7CYp0') === null, 'O vídeo deve exigir um provedor permitido.');
 $rendered = $wiki->renderMarkdown('<script>alert(1)</script>' . "\n\n[Link](javascript:alert%281%29)", 'Teste');
 check(!str_contains($rendered['html'], '<script') && !str_contains($rendered['html'], 'javascript:'), 'HTML e URLs inválidos devem ser filtrados.');
+$db->pdo->exec('CREATE TABLE images (identifier TEXT, legacy_identifier TEXT, file_id INT);
+    CREATE TABLE files (id INTEGER PRIMARY KEY, storage_key TEXT);');
+$honor = [[
+    'template' => 'pathfinder_honor',
+    'meta' => ['area_code' => 'AA', 'code' => '10', 'level' => '1', 'year' => '1938',
+        'origin_institution' => 'Associação Geral', 'is_obsolete' => false, 'master' => false],
+]];
+$rendered = $wiki->renderMarkdown("Introdução.\n\n1. Requisito", 'Floricultura', $honor);
+check(preg_match('~</template>\s*</no_text>\s*<p>Introdução\.</p>~u', $rendered['html']) === 1
+    && str_contains($rendered['html'], '<li>Requisito</li>'),
+    'A ficha da especialidade deve preceder o corpo Markdown sem linhas em branco do renderizador wiki.');
 echo "Markdown OK\n";
