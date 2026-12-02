@@ -110,7 +110,15 @@ final class NormalizedPageRepository implements PageRepository
             return ['items' => [], 'next_offset' => null];
         }
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($term)) . '%';
-        $rows = $this->db->rows('SELECT ' . self::CARD . ', LEFT(p.plain_text, 240) AS description, ' . self::COVER_IMAGE . ' AS image FROM pages p WHERE ' . self::PUBLIC_PAGE
+        $cover = str_replace('m.page_id = p.id', 'm.page_id = COALESCE(target.id, p.id)', self::COVER_IMAGE);
+        $rows = $this->db->rows('SELECT ' . self::CARD . ",
+            LEFT(CASE WHEN target.id IS NULL THEN p.plain_text ELSE target.plain_text END, 240) AS description,
+            target.slug AS redirect_slug, COALESCE(target.title, target.slug) AS redirect_title,
+            $cover AS image FROM pages p
+            LEFT JOIN pages target ON target.id = (
+                SELECT r.target_page_id FROM page_redirects r WHERE r.page_id = p.id ORDER BY r.position, r.id LIMIT 1
+            ) AND target.is_searchable = 1 AND CHAR_LENGTH(target.identifier) > 1 AND target.kind <> 'system'
+            WHERE " . self::PUBLIC_PAGE
             . " AND (p.title LIKE ? ESCAPE '!' OR p.plain_text LIKE ? ESCAPE '!') ORDER BY CASE WHEN p.title LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.title, p.id LIMIT ? OFFSET ?",
             [$this->maxLevel, $like, $like, $like, $limit + 1, $offset]);
         return ['items' => array_map($this->card(...), array_slice($rows, 0, $limit)),
@@ -215,7 +223,7 @@ final class NormalizedPageRepository implements PageRepository
         $levels = [$this->maxLevel];
         $result = [
             'statistics' => $this->statistics(),
-            'random' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' ORDER BY RAND() LIMIT 3', $levels)),
+            'random' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' AND NOT EXISTS (SELECT 1 FROM page_redirects r WHERE r.page_id = p.id) ORDER BY RAND() LIMIT 3', $levels)),
             'recent' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' ORDER BY updated_at DESC, p.id LIMIT 10', $levels)),
             'popular' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' ORDER BY p.view_count DESC, p.id LIMIT 10', $levels)),
             'missing' => $this->db->rows("SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,
