@@ -525,6 +525,30 @@ check((int) $db->query("SELECT COUNT(*) FROM pages WHERE id = $destinationId")->
 check((int) $db->query("SELECT COUNT(*) FROM page_missing_links WHERE href = '/destino-ausente'")->fetchColumn() === 2,
     'Links from surviving pages must retain their missing destination.');
 
+$group = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'name' => 'Líder', 'terms' => ['Especialidade', 'especialidáde', 'LD1'],
+], $csrf);
+check($group->status === 200 && $group->body['data']['terms'] === ['Especialidade', 'LD1'],
+    'O cadastro deve normalizar termos duplicados.');
+$groupRoute = '/v1/disambiguations/lider';
+$publicGroup = $auth->handle('GET', $groupRoute, [], $origin);
+check($publicGroup->status === 200 && in_array('EspéciAlidade-Teste', array_column($publicGroup->body['data']['pages'], 'slug'), true),
+    'A página pública deve listar títulos com correspondência sem distinguir acento ou caixa.');
+check($auth->handle('GET', '/v1/pages/Especialidade-Teste', [], $origin)->body['data']['disambiguations'][0]['name'] === 'Líder',
+    'O artigo deve expor o grupo para a nota abaixo do título.');
+$updatedGroup = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'id' => $group->body['data']['id'], 'name' => 'Líder', 'terms' => ['LD1'],
+], $csrf);
+check($updatedGroup->status === 200 && $auth->handle('GET', $groupRoute, [], $origin)->body['data']['pages'] === [],
+    'Editar os termos deve remover os vínculos antigos.');
+foreach (['Emblema LD1' => 'Emblema-LD1', 'Emblema LD10' => 'Emblema-LD10'] as $title => $slug) {
+    check($auth->handle('PUT', '/v1/pages/' . $slug, [], $origin, [
+        'title' => $title, 'source' => 'Conteúdo', 'base_version' => '',
+    ], $csrf)->status === 200, 'O artigo deve ser criado.');
+}
+check(array_column($auth->handle('GET', $groupRoute, [], $origin)->body['data']['pages'], 'slug') === ['Emblema-LD1'],
+    'Artigos novos devem entrar automaticamente por palavra inteira. LD10 não corresponde a LD1.');
+
 $categoryPage = '/v1/pages/Editor-De-Categorias';
 $initial = $auth->handle('PUT', $categoryPage, [], $origin, [
     'title' => 'Editor de categorias',
