@@ -16,6 +16,8 @@ $db->exec('USE normalized_test');
 $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
+$db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
+
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
 $b = 'data:image/gif;base64,' . base64_encode($gif . "\0");
@@ -955,3 +957,18 @@ check($record['source'] === 'Histórico' && json_decode($record['templates'], tr
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
     && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
     'Reexecutar a migração não deve criar revisão.');
+
+$pilotPath = '/v1/pages/Piloto-Markdown';
+$wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
+check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => $wikiSource, 'title' => 'Piloto Markdown',
+    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo wiki para o piloto.');
+$markdownMigration = new MDAWiki\MarkdownMigration($migrationDb, $authConfig);
+check($markdownMigration->run('Piloto-Markdown', false, false, false) === 0, 'O piloto deve passar na simulação.');
+check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'A conversão deve gravar o artigo piloto.');
+$editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'];
+check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
+    'O editor deve ler o novo formato e a fonte convertida.');
+$revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
+check($revision['format'] === 'wiki' && $revision['source'] === $wikiSource, 'A revisão existente deve preservar fonte e formato.');
+check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
+check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');

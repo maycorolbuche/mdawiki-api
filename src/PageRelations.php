@@ -41,9 +41,13 @@ final class PageRelations
             $this->db->run('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (?, ?, 1)', [$pageId, $redirectId]);
         }
 
-        preg_match_all('~{{Incluir:([^{}]+)}}~iu', $source, $includes);
-        foreach ($includes[1] as $i => $include) {
-            [$name, $section] = array_pad(explode('#', trim($include), 2), 2, '');
+        $includes = $rendered['includes'];
+        if (!isset($rendered['markdown'])) {
+            preg_match_all('~{{Incluir:([^{}]+)}}~iu', $source, $matches);
+            $includes = array_map(static fn (string $include): array =>
+                array_pad(explode('#', trim($include), 2), 2, ''), $matches[1]);
+        }
+        foreach ($includes as $i => [$name, $section]) {
             $id = $this->target(trim($name));
             if ($id !== null && $id !== $pageId) {
                 $this->db->run('INSERT INTO page_includes (page_id, target_page_id, position, section_anchor) VALUES (?, ?, ?, ?)',

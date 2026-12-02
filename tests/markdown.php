@@ -1,0 +1,45 @@
+<?php
+declare(strict_types=1);
+
+use MDAWiki\{Database, LegacyMarkdownConverter, MarkdownSyntax, WikiRenderer};
+
+$config = require dirname(__DIR__) . '/config/bootstrap.php';
+$config['normalized_editor'] = true;
+
+function check(bool $condition, string $message): void
+{
+    if (!$condition) throw new RuntimeException($message);
+}
+
+$db = new Database(new PDO('sqlite::memory:'));
+$db->pdo->exec("CREATE TABLE pages (id INTEGER PRIMARY KEY, identifier TEXT, slug TEXT, source TEXT, source_format TEXT, is_searchable INT, kind TEXT);
+    INSERT INTO pages VALUES (1, 'alvo', 'Alvo', 'Introdução.' || char(10) || '## À Pé Firme' || char(10) || 'Seção.', 'markdown', 1, 'article');
+    CREATE TABLE page_templates (page_id INTEGER, template TEXT, meta TEXT);
+    CREATE TABLE wiki_markup_rules (rule_key TEXT, name TEXT, source_pattern TEXT, html_pattern TEXT, handler TEXT, position INT, scope TEXT);");
+
+$wiki = new WikiRenderer($db, $config);
+$converter = new LegacyMarkdownConverter();
+$converted = $converter->convert("==À Pé Firme==\r\n#Primeiro\r\n#Segundo\r\n#@Um\r\n#@Dois\r\n#Terceiro");
+check($converted === "## À Pé Firme\n\n1. Primeiro\n2. Segundo\n   a. Um\n   b. Dois\n3. Terceiro\n", 'O de-para das listas mudou.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], '<ol type="a" start="1">') && str_contains($rendered['html'], '<li>Terceiro</li>'),
+    'A lista alfabética deve ficar dentro do item numerado.');
+check($rendered['headings'][0]['id'] === 'a_pe_firme', 'A âncora legada deve ser preservada.');
+check(str_contains($wiki->renderMarkdown("1. Pai\n   a. Único", 'Teste')['html'], '<ol type="a"'),
+    'Um único subitem alfabético deve ser reconhecido.');
+check(str_contains($wiki->renderMarkdown("1. Pai\n   III. Único", 'Teste')['html'], '<ol type="I" start="3"'),
+    'O valor inicial romano deve ser preservado.');
+$markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
+$rendered = $wiki->renderMarkdown($markup, 'Teste');
+check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
+    'Tabelas GFM devem funcionar e código cercado deve ficar intacto.');
+$rendered = $wiki->renderMarkdown("::incluir[/Alvo]{parte=introducao}\n\n::video[https://youtu.be/BS91_v7CYp0]{width=330 height=185}", 'Teste');
+check(str_contains($rendered['html'], 'Introdução.') && !str_contains($rendered['html'], 'Seção.')
+    && $rendered['includes'] === [['Alvo', '!']] && str_contains($rendered['html'], 'width="330" height="185"'),
+    'A API deve preservar a seleção de seção e as dimensões do vídeo.');
+check(str_contains($wiki->render('{{Incluir:Alvo#!}}', 'Artigo-Wiki')['html'], 'Introdução.'),
+    'Um artigo em wiki deve poder incluir um artigo Markdown.');
+check(MarkdownSyntax::video('https://example.org/watch?v=BS91_v7CYp0') === null, 'O vídeo deve exigir um provedor permitido.');
+$rendered = $wiki->renderMarkdown('<script>alert(1)</script>' . "\n\n[Link](javascript:alert%281%29)", 'Teste');
+check(!str_contains($rendered['html'], '<script') && !str_contains($rendered['html'], 'javascript:'), 'HTML e URLs inválidos devem ser filtrados.');
+echo "Markdown OK\n";

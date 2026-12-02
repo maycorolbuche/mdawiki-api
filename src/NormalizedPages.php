@@ -26,7 +26,7 @@ final class NormalizedPages
 
     private function version(?array $page): string
     {
-        return $page === null ? '' : hash('sha256', serialize([$page['id'], $page['title'], $page['source'], $page['updated_at'], $page['updated_by'],
+        return $page === null ? '' : hash('sha256', serialize([$page['id'], $page['title'], $page['source'], $page['source_format'], $page['updated_at'], $page['updated_by'],
             array_column((new PageRelations($this->db))->categories((int) $page['id']), 'id'),
             (new PageTemplates($this->db))->load((int) $page['id']),
             (new PageRedirects($this->db))->destination((int) $page['id'])['id'] ?? null]));
@@ -52,14 +52,14 @@ final class NormalizedPages
         if ($page === null) {
             [$canonical] = $this->newPageAddress($slug);
             return ['slug' => $canonical, 'title' => str_replace(['-', '_'], ' ', $canonical), 'source' => '',
-                'base_version' => '', 'format' => 'wiki', 'exists' => false, 'media' => false,
+                'base_version' => '', 'format' => $this->newFormat(), 'exists' => false, 'media' => false,
                 'categories' => [], 'category_options' => $options, 'templates' => [], 'redirect_slug' => null];
         }
         $source = $page['source'] ?? '';
         $categories = (new PageRelations($this->db))->categories((int) $page['id']);
         $configured = array_fill_keys(array_map(
             static fn (array $category) => PageSlugs::fromTitle($category['slug'], '')[1], $categories), true);
-        foreach (WikiRenderer::legacyCategories($source) as $category) {
+        foreach ($page['source_format'] === 'wiki' ? WikiRenderer::legacyCategories($source) : [] as $category) {
             try {
                 [, $identifier] = PageSlugs::fromTitle($category['slug'], '');
             } catch (\RuntimeException) {
@@ -72,23 +72,30 @@ final class NormalizedPages
         }
         $redirect = (new PageRedirects($this->db))->destination((int) $page['id']);
         return [
-            'slug' => $page['slug'], 'title' => $page['title'], 'source' => WikiRenderer::withoutCategoryMarkup(
+            'slug' => $page['slug'], 'title' => $page['title'], 'source' => $page['source_format'] === 'markdown' ? $source : WikiRenderer::withoutCategoryMarkup(
                 $redirect ? PageRedirects::withoutMarkup($source) : $source),
-            'redirect_slug' => $redirect['slug'] ?? PageRedirects::legacyDestination($source),
+            'redirect_slug' => $redirect['slug'] ?? ($page['source_format'] === 'wiki' ? PageRedirects::legacyDestination($source) : null),
             'categories' => $categories,
             'category_options' => $options,
             'templates' => (new PageTemplates($this->db))->load((int) $page['id']),
-            'base_version' => $this->version($page), 'format' => 'wiki',
+            'base_version' => $this->version($page), 'format' => $page['source_format'],
             'exists' => true, 'media' => false,
         ];
     }
 
-    public function history(string $slug, int $before): array
+    public function history(string $slug, int $before, ?int $revision = null): array
     {
         $user = $this->accounts->current(true);
         $page = $this->page($slug);
+        if ($revision !== null) {
+            $row = $this->db->one('SELECT rendered_html FROM page_revisions WHERE page_id = ? AND revision_number = ?
+                AND COALESCE(access_level_id, 1) <= ? AND COALESCE(is_expired, 0) = 0',
+                [$page['id'], $revision, max(1, (int) $user['NIVEL'])]);
+            if (!$row) throw new HttpError(404, 'not_found', 'Revisão não encontrada.');
+            return ['html' => $this->renderer->previewHtml($row['rendered_html'] ?? '')];
+        }
         $rows = $this->db->rows('SELECT r.revision_number AS id, r.title, COALESCE(r.source, \'\') AS source,
-            r.category_ids, r.templates, target.slug AS redirect_slug, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
+            r.source_format AS format, r.category_ids, r.templates, target.slug AS redirect_slug, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
             FROM page_revisions r LEFT JOIN users u ON u.id = r.created_by
             LEFT JOIN pages target ON target.id = r.redirect_target_id
             WHERE r.page_id = ? AND r.revision_number < ? AND COALESCE(r.access_level_id, 1) <= ?
@@ -113,7 +120,7 @@ final class NormalizedPages
             $row['author_photo'] = $this->accounts->profile($row)['photo'];
             $categories = [];
             if ($row['category_ids'] === null) {
-                foreach (WikiRenderer::legacyCategories($row['source']) as $category) {
+                foreach (($row['format'] === 'wiki' ? WikiRenderer::legacyCategories($row['source']) : []) as $category) {
                     try {
                         [, $key] = PageSlugs::fromTitle($category['slug'], '');
                     } catch (\RuntimeException) {
@@ -128,9 +135,11 @@ final class NormalizedPages
                 }
             }
             $row['categories'] = array_values($categories);
-            $row['source'] = WikiRenderer::withoutCategoryMarkup($row['source']);
+            if ($row['format'] === 'wiki') {
+                $row['source'] = WikiRenderer::withoutCategoryMarkup($row['source']);
+                $row['redirect_slug'] ??= PageRedirects::legacyDestination($row['source']);
+            }
             $row['templates'] = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
-            $row['redirect_slug'] ??= PageRedirects::legacyDestination($row['source']);
             unset($row['FOTO'], $row['category_ids']);
             return $row;
         }, $visibleRows);
@@ -146,7 +155,7 @@ final class NormalizedPages
         $page ??= ['slug' => $this->newPageAddress($slug)[0]];
         $templates = array_key_exists('templates', $body) ? PageTemplates::validate($body['templates'])
             : (isset($page['id']) ? (new PageTemplates($this->db))->load((int) $page['id']) : []);
-        $preview = $this->render($page, $body['source'] ?? null, $templates);
+        $preview = $this->render($page, $body['source'] ?? null, $templates, $this->editFormat($page, $body));
         return ['html' => $this->renderer->previewHtml($preview['html'])];
     }
 
@@ -183,9 +192,28 @@ final class NormalizedPages
         return $this->page($canonical, true);
     }
 
-    private function render(array $page, mixed $source, array $templates): array
+    private function newFormat(): string
+    {
+        return $this->renderer->markdownForNewPages() ? 'markdown' : 'wiki';
+    }
+
+    private function editFormat(?array $page, array $body): string
+    {
+        // Old frontends send wiki source on creation. Existing pages use their stored format.
+        $expected = $page['source_format'] ?? (array_key_exists('format', $body) ? $this->newFormat() : 'wiki');
+        if (array_key_exists('format', $body) && $body['format'] !== $expected) {
+            throw new HttpError(409, 'edit_conflict', 'O formato da página mudou. Recarregue o editor.');
+        }
+        if ($expected === 'markdown' && !array_key_exists('format', $body)) {
+            throw new HttpError(409, 'edit_conflict', 'Recarregue com uma versão do editor que aceite Markdown.');
+        }
+        return $expected;
+    }
+
+    private function render(array $page, mixed $source, array $templates, string $format): array
     {
         $this->validateSource($source);
+        if ($format === 'markdown') return $this->renderer->renderMarkdown($source, $page['slug'], $templates);
         return $this->renderer->render($source, $page['slug'], false, isset($page['id']) ? (int) $page['id'] : null, $templates);
     }
 
@@ -223,7 +251,7 @@ final class NormalizedPages
                 throw new HttpError(409, 'edit_conflict', 'Outra edição foi salva. Recarregue a página antes de salvar.');
             }
             if ($restore !== null) {
-                $revision = $this->db->one('SELECT title, COALESCE(source, \'\') AS source, category_ids, templates, redirect_target_id FROM page_revisions WHERE page_id = ?
+                $revision = $this->db->one('SELECT title, COALESCE(source, \'\') AS source, source_format, category_ids, templates, redirect_target_id FROM page_revisions WHERE page_id = ?
                     AND revision_number = ? AND COALESCE(access_level_id, 1) <= ? AND COALESCE(is_expired, 0) = 0',
                     [$page['id'], $restore, (int) $user['NIVEL']]);
                 if (!$revision) {
@@ -231,6 +259,8 @@ final class NormalizedPages
                 }
                 $body = $revision;
             }
+            $format = $rebuild ? $page['source_format']
+                : ($restore !== null ? $body['source_format'] : $this->editFormat($page, $body));
             $title = $rebuild ? $page['title'] : trim(is_string($body['title'] ?? null) ? $body['title'] : '');
             $source = $rebuild ? ($page['source'] ?? '') : ($body['source'] ?? null);
             if ($title === '' || mb_strlen($title ?? '') > 250) {
@@ -246,7 +276,7 @@ final class NormalizedPages
             $relations = new PageRelations($this->db);
             $currentIds = array_map('strval', array_column($relations->categories((int) $page['id']), 'id'));
             $this->validateSource($source);
-            $legacyCategories = WikiRenderer::legacyCategories($source);
+            $legacyCategories = $format === 'wiki' ? WikiRenderer::legacyCategories($source) : [];
             $categoryIds = $currentIds;
             if ($restore !== null && $body['category_ids'] !== null) {
                 $categoryIds = [];
@@ -275,7 +305,7 @@ final class NormalizedPages
                     $categoryIds = array_values(array_unique([...$currentIds, ...$categoryIds]));
                 }
             }
-            if ($migrateCategories || $restore !== null || array_key_exists('categories', $body)) {
+            if ($format === 'wiki' && ($migrateCategories || $restore !== null || array_key_exists('categories', $body))) {
                 $source = WikiRenderer::withoutCategoryMarkup($source);
             }
             if ($migrateCategories && $source !== ($page['source'] ?? '')) {
@@ -295,38 +325,49 @@ final class NormalizedPages
             $currentRedirect = $redirects->destination((int) $page['id']);
             $currentRedirectId = isset($currentRedirect['id']) ? (int) $currentRedirect['id'] : null;
             $redirectId = $currentRedirectId;
-            $legacyRedirect = PageRedirects::legacyDestination($source);
+            $legacyRedirect = $format === 'wiki' ? PageRedirects::legacyDestination($source) : null;
             if ($restore !== null && $body['redirect_target_id'] !== null) {
                 $stored = $this->db->one('SELECT slug FROM pages WHERE id = ?', [$body['redirect_target_id']]);
                 if (!$stored) throw new HttpError(422, 'invalid_redirect', 'O destino desta revisão foi excluído.');
                 $redirectId = $redirects->validate($stored['slug'], (int) $page['id']);
             } elseif (!$rebuild && array_key_exists('redirect_slug', $body)) {
                 $redirectId = $redirects->validate($body['redirect_slug'], (int) $page['id']);
-                $source = PageRedirects::withoutMarkup($source);
+                if ($format === 'wiki') $source = PageRedirects::withoutMarkup($source);
             } elseif ($legacyRedirect !== null) {
                 $legacyTarget = NormalizedPageRepository::lookup($this->db, $legacyRedirect);
                 $redirectId = isset($legacyTarget['id']) && (int) $legacyTarget['id'] !== (int) $page['id'] ? (int) $legacyTarget['id'] : null;
-            } elseif ($restore !== null || PageRedirects::legacyDestination($page['source'] ?? '') !== null) {
+            } elseif ($restore !== null || ($format === 'wiki' && PageRedirects::legacyDestination($page['source'] ?? '') !== null)) {
                 $redirectId = null;
             }
-            $rendered = $this->render($page, $source, $templates);
+            if ($restore !== null && $format === 'wiki' && $page['source_format'] === 'markdown') {
+                try {
+                    $converted = (new LegacyMarkdownConverter())->convert($source);
+                    $rendered = $this->render($page, $converted, $templates, 'markdown');
+                    $source = $converted;
+                    $format = 'markdown';
+                } catch (\RuntimeException) {
+                    // The historical source can still be restored through the wiki renderer.
+                }
+            }
+            $rendered ??= $this->render($page, $source, $templates, $format);
             $rendered['redirect_id'] = $redirectId;
             $edited = !$rebuild && ($new || $title !== $page['title'] || $source !== ($page['source'] ?? '')
-                || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
+                || $format !== $page['source_format'] || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
             if ($edited) {
                 $templateStore->save((int) $page['id'], $currentTemplates, $templates);
                 $number++;
                 $this->db->run('INSERT INTO page_revisions
-                    (page_id, revision_number, slug, title, source, rendered_html, category_ids, templates, redirect_target_id,
+                    (page_id, revision_number, slug, title, source, source_format, rendered_html, category_ids, templates, redirect_target_id,
                      is_searchable, access_level_id, created_by, is_expired, created_at)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)',
-                    [$page['id'], $number, $page['slug'], $title, $source, $rendered['html'], json_encode($categoryIds, JSON_THROW_ON_ERROR), PageTemplates::json($templates), $redirectId,
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)',
+                    [$page['id'], $number, $page['slug'], $title, $source, $format, $rendered['html'], json_encode($categoryIds, JSON_THROW_ON_ERROR), PageTemplates::json($templates), $redirectId,
                      $page['is_searchable'], 1, $user['ID'], $now]);
-                $this->db->run('UPDATE pages SET title = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?',
-                    [$title, $source, $now, $user['ID'], $page['id']]);
+                $this->db->run('UPDATE pages SET title = ?, source = ?, source_format = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+                    [$title, $source, $format, $now, $user['ID'], $page['id']]);
                 (new Disambiguations($this->db))->syncPage((int) $page['id']);
                 $page['title'] = $title;
                 $page['source'] = $source;
+                $page['source_format'] = $format;
                 $page['updated_at'] = $now;
                 $page['updated_by'] = $user['ID'];
             }

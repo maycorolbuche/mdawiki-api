@@ -54,6 +54,7 @@ return [
         'password' => getenv('DB_PASSWORD') ?: '',
         'charset' => getenv('DB_CHARSET') ?: 'latin1',
     ],
+    'markdown_new_pages' => filter_var(getenv('MARKDOWN_NEW_PAGES') ?: 'false', FILTER_VALIDATE_BOOLEAN),
     'public_max_level' => (int) (getenv('PUBLIC_MAX_LEVEL') ?: 1),
 ];
 
