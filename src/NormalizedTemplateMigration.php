@@ -66,18 +66,22 @@ final class NormalizedTemplateMigration
     private static function migrateRevisions(Database $db, int $pageId, string $slug, bool $apply): int
     {
         $cursor = $count = 0;
-        while ($rows = $db->rows('SELECT id, revision_number, source, templates FROM page_revisions
-            WHERE page_id = ? AND id > ? ORDER BY id LIMIT 100', [$pageId, $cursor])) {
+        $hasFormat = $db->one("SHOW COLUMNS FROM page_revisions LIKE 'source_format'") !== null;
+        $formatColumn = $hasFormat ? ', source_format' : '';
+        while ($rows = $db->rows("SELECT id, revision_number, source, templates$formatColumn FROM page_revisions
+            WHERE page_id = ? AND id > ? ORDER BY id LIMIT 100", [$pageId, $cursor])) {
             foreach ($rows as $row) {
                 $cursor = (int) $row['id'];
-                $source = $row['source'] ?? '';
+                $wiki = ($row['source_format'] ?? 'markdown') === 'wiki';
+                $source = $wiki ? ($row['source'] ?? '') : MarkdownRevisionSource::legacySource($row['source'] ?? '');
                 try {
                     $current = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
+                    if ($source === null) continue;
                     [$clean, $templates] = self::extract($source, $current, $slug, (int) $row['revision_number']);
                     if ($clean === $source) continue;
                     if ($apply) {
                         $db->run('UPDATE page_revisions SET source = ?, templates = ? WHERE id = ?',
-                            [$clean, PageTemplates::json($templates), $cursor]);
+                            [$wiki ? $clean : MarkdownRevisionSource::fromWiki($clean), PageTemplates::json($templates), $cursor]);
                     }
                     $count++;
                 } catch (\Throwable $error) {

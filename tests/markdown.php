@@ -53,4 +53,22 @@ $rendered = $wiki->renderMarkdown("Introdução.\n\n1. Requisito", 'Floricultura
 check(preg_match('~</template>\s*</no_text>\s*<p>Introdução\.</p>~u', $rendered['html']) === 1
     && str_contains($rendered['html'], '<li>Requisito</li>'),
     'A ficha da especialidade deve preceder o corpo Markdown sem linhas em branco do renderizador wiki.');
+
+$db->pdo->exec("CREATE TABLE page_revisions (
+    id INTEGER PRIMARY KEY, page_id INT, revision_number INT, source TEXT, rendered_html TEXT, source_format TEXT);
+    INSERT INTO page_revisions VALUES (1, 1, 1, '==Título==', '<h2>Título</h2>', 'wiki'),
+        (2, 1, 2, '{{Macro sem conversão}}', '<p>HTML histórico</p>', 'wiki'),
+        (3, 1, 3, '**Markdown existente**', '<strong>Markdown existente</strong>', 'markdown');");
+$report = [];
+$record = static function (array $row) use (&$report): void { $report[] = $row['status']; };
+\MDAWiki\MarkdownRevisionMigration::run($db, false, $record);
+check($report === ['ready', 'legacy_block'] && $db->one('SELECT source FROM page_revisions WHERE id = 1')['source'] === '==Título==',
+    'A simulação deve relatar blocos legados e manter as revisões intactas.');
+\MDAWiki\MarkdownRevisionMigration::run($db, true, static fn (array $row) => null);
+$revisions = $db->rows('SELECT * FROM page_revisions ORDER BY id');
+check(!array_key_exists('source_format', $revisions[0]) && $revisions[0]['source'] === '## Título'
+    && $revisions[0]['rendered_html'] === '<h2>Título</h2>'
+    && \MDAWiki\MarkdownRevisionSource::legacySource($revisions[1]['source']) === '{{Macro sem conversão}}'
+    && $revisions[2]['source'] === '**Markdown existente**',
+    'A migração deve preservar o HTML e as revisões já convertidas, e então remover a coluna de formato.');
 echo "Markdown OK\n";
