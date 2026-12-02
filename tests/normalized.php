@@ -572,6 +572,12 @@ check($redirectSaved->status === 200 && $redirectSaved->body['data']['revision']
 $redirectInfo = $auth->handle('GET', $redirectPath, [], $origin)->body['data'];
 check($redirectInfo['redirect_slug'] === 'EspéciAlidade-Teste' && $redirectInfo['redirect_title'] === 'EspéciAlidade Teste',
     'O artigo deve expor slug e título canônicos do destino.');
+$redirectList = $auth->handle('GET', '/v1/catalog', ['type' => 'redirecionamentos'], $origin);
+$listedRedirects = array_column($redirectList->body['data']['items'], null, 'slug');
+check($redirectList->status === 200
+    && $listedRedirects['Origem-Redirecionamento']['destination'] === 'EspéciAlidade-Teste'
+    && $listedRedirects['Origem-Redirecionamento']['destination_title'] === 'EspéciAlidade Teste',
+    'A lista pública deve incluir a origem e o destino com o título canônico.');
 $redirectBody['base_version'] = $redirectSaved->body['data']['base_version'];
 check($auth->handle('PUT', $redirectPath, [], $origin, $redirectBody + ['redirect_slug' => 'Origem-Redirecionamento'], $csrf)->status === 422,
     'Um redirecionamento para a própria página deve ser bloqueado.');
