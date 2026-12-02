@@ -307,3 +307,19 @@ CREATE TABLE IF NOT EXISTS `page_visits` (
   KEY `page_id` (`page_id`),
   CONSTRAINT `page_visits_ibfk_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS disambiguations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(250) NOT NULL,
+  slug VARCHAR(250) COLLATE utf8mb4_bin NOT NULL,
+  identifier VARCHAR(250) COLLATE utf8mb4_bin NOT NULL UNIQUE,
+  terms JSON NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS disambiguation_pages (
+  disambiguation_id BIGINT UNSIGNED NOT NULL,
+  page_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (disambiguation_id, page_id),
+  KEY (page_id),
+  FOREIGN KEY (disambiguation_id) REFERENCES disambiguations(id) ON DELETE CASCADE,
+  FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
