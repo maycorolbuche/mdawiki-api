@@ -59,6 +59,7 @@ final class NormalizedPageRepository implements PageRepository
         $page = $this->present($row);
         $page = array_replace($page, (new NormalizedArticleHtml($this->db, $this->maxLevel, $this->mediaUrl, $this->frontendUrl))
             ->decorate($page['html'] ?? ''));
+        $page['disambiguations'] = (new Disambiguations($this->db))->forPage((int) $page['id']);
         $page['mentions'] = $this->relationCards('page_links l JOIN pages p ON p.id = l.page_id',
             'l.target_page_id = ? AND p.id <> ?', [$page['id'], $page['id']]);
         $page['related_pages'] = $this->relationCards(

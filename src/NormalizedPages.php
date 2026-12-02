@@ -299,6 +299,7 @@ final class NormalizedPages
                      $page['is_searchable'], 1, $user['ID'], $now]);
                 $this->db->run('UPDATE pages SET title = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?',
                     [$title, $source, $now, $user['ID'], $page['id']]);
+                (new Disambiguations($this->db))->syncPage((int) $page['id']);
                 $page['title'] = $title;
                 $page['source'] = $source;
                 $page['updated_at'] = $now;

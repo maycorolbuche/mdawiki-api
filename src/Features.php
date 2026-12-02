@@ -26,11 +26,14 @@ final class Features
                 $this->rate->check(($auth?'auth:':'write:').$ip,$auth?20:100);
                 if ($auth) $this->rate->check('account:'.hash('sha256',strtolower(is_string($body['email'] ?? null)?$body['email']:$ip)),20);
             }
-            if (in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images'], true) && ($this->config['normalized_editor'] ?? false)) {
+            if (in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/disambiguations'], true) && ($this->config['normalized_editor'] ?? false)) {
                 $user = $this->accounts->current(true);
                 if (($user['role'] ?? null) !== 'admin') throw new HttpError(403, 'permission_denied', 'Acesso restrito a administradores.');
                 if ($method === 'PUT') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
-                if ($path === '/v1/admin/images') {
+                if ($path === '/v1/admin/disambiguations') {
+                    $groups = new Disambiguations($this->db);
+                    $data = $method === 'POST' ? $groups->save($body) : $groups->list();
+                } elseif ($path === '/v1/admin/images') {
                     if ($method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
                     $images = new AdminImages($this->db, $this->config);
                     if (isset($query['original'])) return $images->original($query['original']);
@@ -53,6 +56,9 @@ final class Features
                     ['Cache-Control' => 'private, no-store']);
             }
             $data=match (true) {
+                ($this->config['normalized_read_only'] ?? false) && $method === 'GET'
+                    && preg_match('~^/v1/disambiguations/([^/]+)$~D', $path, $m) === 1
+                    => (new Disambiguations($this->db))->show(rawurldecode($m[1])),
                 ($this->config['normalized_read_only'] ?? false) && $method === 'GET'
                     && preg_match('~^/v1/public-users/([a-f0-9]{32})$~D', $path, $m) === 1 => $this->accounts->publicProfile($m[1], max(0, (int) (filter_var($query['edits_offset'] ?? 0, FILTER_VALIDATE_INT) ?: 0))),
                 ($this->config['normalized_editor'] ?? false) && in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/([^/]+)$~D', $path, $m) === 1
