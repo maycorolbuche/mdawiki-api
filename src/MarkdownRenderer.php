@@ -158,7 +158,9 @@ final class MarkdownRenderer
         }, $html);
         $cards = $templates === [] ? null : $this->wiki->render('', $slug, templates: $templates);
         $this->merge($meta, $cards, true);
-        return $meta + ['html' => ($cards['html'] ?? '') . $html, 'text' => trim(preg_replace('/' . $prefix . '\d+x/', '', $text))];
+        // The wiki renderer emits blank lines after its cards. Markdown controls the body spacing.
+        $cardHtml = preg_replace('~(?:\s|&nbsp;|<br\s*/?>)+\z~i', '', $cards['html'] ?? '');
+        return $meta + ['html' => $cardHtml . $html, 'text' => trim(preg_replace('/' . $prefix . '\d+x/', '', $text))];
     }
 
     private static function roman(string $marker): int
