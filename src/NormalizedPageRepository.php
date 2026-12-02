@@ -130,6 +130,12 @@ final class NormalizedPageRepository implements PageRepository
         $pages = 'SELECT p.id, p.slug, COALESCE(p.title, p.slug) AS title FROM pages p WHERE ' . $public;
         $params = [];
         $sql = match ($type) {
+            'redirecionamentos' => "SELECT r.id, p.slug, COALESCE(p.title, p.slug) AS title,
+                    target.slug AS destination, COALESCE(target.title, target.slug) AS destination_title
+                FROM page_redirects r JOIN pages p ON p.id = r.page_id
+                JOIN pages target ON target.id = r.target_page_id
+                WHERE $public AND target.is_searchable = 1 AND CHAR_LENGTH(target.identifier) > 1
+                    AND target.kind NOT IN ('image', 'system') AND target.slug NOT LIKE '@%'",
             'paginas' => $pages,
             'categorias' => $pages . ' AND EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)',
             'paginas_sem_categoria' => $pages . ' AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)',
