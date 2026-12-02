@@ -9,17 +9,19 @@ final class LegacyMarkdownConverter
     {
         $source = str_replace(["\r\n", "\r"], "\n", $source);
         $tokens = [];
+        $codeBlocks = [];
         $prefix = 'mdaconverter' . bin2hex(random_bytes(8));
-        $protect = static function (string $value) use (&$tokens, $prefix): string {
-            $token = $prefix . count($tokens) . 'x';
-            $tokens[$token] = $value;
+        $protect = static function (string $value, bool $code = false) use (&$tokens, &$codeBlocks, $prefix): string {
+            $token = $prefix . (count($tokens) + count($codeBlocks)) . 'x';
+            if ($code) $codeBlocks[$token] = $value;
+            else $tokens[$token] = $value;
             return $token;
         };
         $source = preg_replace_callback('~\[codigo\](.*?)\[/codigo\]|/\*(.*?)\*/~isu', static function (array $m) use ($protect): string {
             if (isset($m[2])) return "\n" . $protect('<!-- ' . str_replace(['--', "\n"], ['–', ' '], trim($m[2])) . ' -->') . "\n";
             preg_match_all('/`+/', $m[1], $runs);
             $fence = str_repeat('`', max([2, ...array_map('strlen', $runs[0])]) + 1);
-            return "\n\n" . $protect($fence . "\n" . trim($m[1], "\n") . "\n" . $fence) . "\n\n";
+            return "\n\n" . $protect($fence . "\n" . trim($m[1], "\n") . "\n" . $fence, true) . "\n\n";
         }, $source);
         if (preg_match('/<\/?[a-z][a-z0-9]*(?:\s|>)/i', $source)) {
             throw new \RuntimeException('HTML no conteúdo requer revisão.');
@@ -119,7 +121,30 @@ final class LegacyMarkdownConverter
                 }, $items);
             return ":::galeria\n" . $items . "\n:::";
         }, $output);
-        return trim($output) . (trim($output) === '' ? '' : "\n");
+        $output = preg_replace('/\n(?:\h*\n){2,}/', "\n\n", $output);
+        $output = self::compactAlignmentBlocks($output);
+        $output = trim(strtr($output, $codeBlocks));
+        return $output === '' ? '' : $output . "\n";
+    }
+
+    private static function compactAlignmentBlocks(string $output): string
+    {
+        $lines = explode("\n", $output);
+        $blocks = [];
+        $result = [];
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^:::(alinhamento|galeria|veja-tambem|colunas|cor)(?:\{[^}]*\})?\h*$/D', $line, $block)) {
+                $blocks[] = $block[1];
+            } elseif (trim($line) === ':::') {
+                array_pop($blocks);
+            } elseif (trim($line) === '' && end($blocks) === 'alinhamento') {
+                $previous = $lines[$i - 1] ?? '';
+                $next = $lines[$i + 1] ?? '';
+                if (str_starts_with($previous, ':::alinhamento') || trim($next) === ':::') continue;
+            }
+            $result[] = $line;
+        }
+        return implode("\n", $result);
     }
 
     private static function marker(string $style, int $number): string
