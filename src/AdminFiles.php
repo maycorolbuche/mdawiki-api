@@ -17,7 +17,7 @@ final class AdminFiles
     private const FILES = 'SELECT f.id, f.storage_key AS media_key, f.size_bytes,
         (SELECT COUNT(*) FROM image_revisions r WHERE r.file_id = f.id) AS revisions,
         (SELECT COUNT(*) FROM images i WHERE i.file_id = f.id) AS images,
-        (SELECT COUNT(DISTINCT m.page_id) FROM page_media m
+        (SELECT COUNT(DISTINCT m.page_id) FROM page_images m
             WHERE m.image_id IN (SELECT i.id FROM images i WHERE i.file_id = f.id)
                OR m.image_id IN (SELECT r.image_id FROM image_revisions r WHERE r.file_id = f.id)) AS pages FROM files f';
 
@@ -33,7 +33,7 @@ final class AdminFiles
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }
 
-    public function purgeMissingImageHistory(array $body): array
+    public function removeMissingImage(array $body): array
     {
         $id = filter_var($body['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($id === false) throw new HttpError(422, 'invalid_image', 'Imagem inválida.');
@@ -48,6 +48,8 @@ final class AdminFiles
             $fileIds = array_unique(array_column($this->db->rows(
                 'SELECT file_id FROM image_revisions WHERE image_id = ?' . $lock, [$id]), 'file_id'));
             $this->db->run('DELETE FROM image_revisions WHERE image_id = ?', [$id]);
+            $this->db->run('DELETE FROM page_images WHERE image_id = ?', [$id]);
+            $this->db->run('DELETE FROM images WHERE id = ?', [$id]);
             foreach ($fileIds as $fileId) {
                 $this->removeUnreferencedFile($fileId, $lock);
             }
@@ -66,7 +68,7 @@ final class AdminFiles
         foreach ($this->db->rows("SELECT i.id, i.slug, i.title, i.access_level_id, f.storage_key AS media_key, f.size_bytes,
                 (SELECT COUNT(*) FROM image_revisions r WHERE r.image_id = i.id) AS revisions
             FROM images i JOIN files f ON f.id = i.file_id
-            WHERE NOT EXISTS (SELECT 1 FROM page_media m WHERE m.image_id = i.id)
+            WHERE NOT EXISTS (SELECT 1 FROM page_images m WHERE m.image_id = i.id)
             ORDER BY i.title, i.id") as $image) {
             $key = $image['media_key'];
             if (!MediaStorage::managedKey($key) || !($locations = $this->findIn($inventory, $key))) continue;
@@ -167,7 +169,7 @@ final class AdminFiles
                 $images = $this->db->rows('SELECT id FROM images WHERE file_id = ?' . $lock, [$id]);
                 $linked = [];
                 foreach ($images as $image) {
-                    $references = $this->db->rows('SELECT page_id FROM page_media WHERE image_id = ?' . $lock, [$image['id']]);
+                    $references = $this->db->rows('SELECT page_id FROM page_images WHERE image_id = ?' . $lock, [$image['id']]);
                     foreach ($references as $reference) $linked[$reference['page_id']] = true;
                 }
                 if ($action === 'missing_file') {
@@ -203,7 +205,7 @@ final class AdminFiles
             $image = $this->db->one('SELECT i.file_id, f.storage_key FROM images i
                 JOIN files f ON f.id = i.file_id WHERE i.id = ?' . $lock, [$id]);
             if (!$image || $image['storage_key'] !== $currentKey
-                || $this->db->one('SELECT page_id FROM page_media WHERE image_id = ? LIMIT 1' . $lock, [$id])) {
+                || $this->db->one('SELECT page_id FROM page_images WHERE image_id = ? LIMIT 1' . $lock, [$id])) {
                 $this->conflict();
             }
             $fileIds = array_unique([$image['file_id'], ...array_column(

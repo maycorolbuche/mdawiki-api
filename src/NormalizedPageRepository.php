@@ -6,7 +6,7 @@ namespace MDAWiki;
 final class NormalizedPageRepository implements PageRepository
 {
     private const PUBLIC_PAGE = "p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1 AND p.kind <> 'system'";
-    private const COVER_IMAGE = '(SELECT f.storage_key FROM page_media m
+    private const COVER_IMAGE = '(SELECT f.storage_key FROM page_images m
             JOIN images i ON i.id = m.image_id JOIN files f ON f.id = i.file_id
             WHERE m.page_id = p.id AND COALESCE(m.is_template, 0) = 0 AND i.access_level_id <= ?
             ORDER BY m.position, m.id LIMIT 1)';
@@ -108,9 +108,9 @@ final class NormalizedPageRepository implements PageRepository
             return ['items' => [], 'next_offset' => null];
         }
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($term)) . '%';
-        $rows = $this->db->rows('SELECT ' . self::CARD . ', LEFT(p.plain_text, 240) AS description FROM pages p WHERE ' . self::PUBLIC_PAGE
-            . " AND (p.title LIKE ? ESCAPE '!' OR p.plain_text LIKE ? ESCAPE '!') ORDER BY p.title, p.id LIMIT ? OFFSET ?",
-            [$like, $like, $limit + 1, $offset]);
+        $rows = $this->db->rows('SELECT ' . self::CARD . ', LEFT(p.plain_text, 240) AS description, ' . self::COVER_IMAGE . ' AS image FROM pages p WHERE ' . self::PUBLIC_PAGE
+            . " AND (p.title LIKE ? ESCAPE '!' OR p.plain_text LIKE ? ESCAPE '!') ORDER BY CASE WHEN p.title LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.title, p.id LIMIT ? OFFSET ?",
+            [$this->maxLevel, $like, $like, $like, $limit + 1, $offset]);
         return ['items' => array_map($this->card(...), array_slice($rows, 0, $limit)),
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
     }

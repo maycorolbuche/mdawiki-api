@@ -12,7 +12,7 @@ final class PageRelations
     public function replace(int $pageId, string $source, array $rendered, ?array $categoryIds = null): void
     {
         foreach (['page_categories', 'page_links', 'page_missing_links', 'page_external_links', 'page_redirects', 'page_includes',
-            'page_markup_index', 'page_headings', 'page_media', 'page_videos'] as $table) {
+            'page_markup_index', 'page_headings', 'page_images', 'page_videos'] as $table) {
             $this->db->run("DELETE FROM {$table} WHERE page_id = ?", [$pageId]);
         }
 
@@ -93,7 +93,7 @@ final class PageRelations
         foreach ($refs as $ref) {
             $id = $ref['image_id'] ?? null;
             if ($id !== null) {
-                $this->db->run('INSERT INTO page_media (page_id, image_id, position, is_template) VALUES (?, ?, ?, ?)',
+                $this->db->run('INSERT INTO page_images (page_id, image_id, position, is_template) VALUES (?, ?, ?, ?)',
                     [$pageId, $id, ++$position, (int) ($ref['template'] === 'S')]);
             }
         }
@@ -104,7 +104,7 @@ final class PageRelations
             }
             foreach ($this->db->rows('SELECT i.id FROM images i JOIN files f ON f.id = i.file_id
                 WHERE f.storage_key = ? ORDER BY i.id', [$match[1]]) as $row) {
-                $this->db->run('INSERT INTO page_media (page_id, image_id, position, is_template) VALUES (?, ?, ?, 0)',
+                $this->db->run('INSERT INTO page_images (page_id, image_id, position, is_template) VALUES (?, ?, ?, 0)',
                     [$pageId, $row['id'], ++$position]);
             }
         }

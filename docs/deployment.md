@@ -1,6 +1,6 @@
 # Publicar a API independente
 
-O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Os arquivos `tests/schema.*.sql` são exclusivos dos testes.
+O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Em seguida, aplique as migrations 002 e 005 antes de iniciar a API. Os arquivos `tests/schema.*.sql` são exclusivos dos testes.
 
 1. Instale PHP 8.2+ com PDO MySQL, mbstring, DOM, sessões e suporte a imagens. Rode `composer install --no-dev --optimize-autoloader` e publique também `vendor/`.
 2. A raiz HTTP deve ser **somente `public/`**. Preserve `.env`, `var/` e o acervo entre deploys. A conta MySQL agora precisa de SELECT, INSERT, UPDATE e DELETE nas tabelas existentes; não precisa de ALTER/CREATE.
@@ -59,3 +59,11 @@ php bin/migrate-page-templates.php --apply
 O primeiro comando simula e lista conflitos. Depois de conferir a saída e fazer backup, use `--apply` para gravar. O comando migra especialidades de Desbravadores e Aventureiros, biografias e avisos de obsolescência. As versões históricas recebem os próprios dados e preservam suas datas, autores e números. Os demais templates ficam no corpo original.
 
 A migração processa página e histórico na mesma transação, reprocessa o HTML da página atual e pode ser repetida. Casos como campos desconhecidos, datas sem conversão segura ou dois clubes para um mesmo aviso são reportados e preservados no legado. Um mandato terminado em `atual` fica sem data de fim. Os campos legados `Nome` e `Feitos` não fazem parte da nova ficha. Um aviso avulso vira uma ficha vazia de Desbravadores marcada como obsoleta.
+
+
+### Renomear a tabela de imagens dos artigos
+
+Em uma base existente, pause o tráfego e as rotinas da API, aplique
+[`005_rename_page_media_to_page_images.sql`](../migrations/005_rename_page_media_to_page_images.sql)
+uma vez na base normalizada e publique a versão que usa `page_images` antes
+de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrangeiras.

@@ -34,7 +34,7 @@ final class NormalizedImages
             throw new HttpError(404, 'image_not_found', 'Imagem não encontrada.');
         }
         $members = $this->db->rows("SELECT DISTINCT p.id, p.slug, COALESCE(p.title, p.slug) AS title
-            FROM page_media m JOIN pages p ON p.id = m.page_id
+            FROM page_images m JOIN pages p ON p.id = m.page_id
             WHERE m.image_id = ? AND p.is_searchable = 1
             AND p.kind <> 'system' ORDER BY title, p.id", [$image['id']]);
         $history = $this->db->rows("SELECT r.id, r.created_at, f.storage_key,
@@ -243,7 +243,7 @@ final class NormalizedImages
         }
         $linked = $this->db->rows("SELECT p.slug FROM pages p
             WHERE p.kind <> 'system' AND p.kind <> 'image'
-            AND EXISTS (SELECT 1 FROM page_media m WHERE m.page_id = p.id AND m.image_id = ?)
+            AND EXISTS (SELECT 1 FROM page_images m WHERE m.page_id = p.id AND m.image_id = ?)
             ORDER BY p.id", [$image['id']]);
         foreach ($linked as $page) {
             $this->pages->rebuildCache($page['slug']);
