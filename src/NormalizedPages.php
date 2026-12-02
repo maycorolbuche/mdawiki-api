@@ -28,7 +28,8 @@ final class NormalizedPages
     {
         return $page === null ? '' : hash('sha256', serialize([$page['id'], $page['title'], $page['source'], $page['updated_at'], $page['updated_by'],
             array_column((new PageRelations($this->db))->categories((int) $page['id']), 'id'),
-            (new PageTemplates($this->db))->load((int) $page['id'])]));
+            (new PageTemplates($this->db))->load((int) $page['id']),
+            (new PageRedirects($this->db))->destination((int) $page['id'])['id'] ?? null]));
     }
 
     private function editorAccount(): array
@@ -52,7 +53,7 @@ final class NormalizedPages
             [$canonical] = $this->newPageAddress($slug);
             return ['slug' => $canonical, 'title' => str_replace(['-', '_'], ' ', $canonical), 'source' => '',
                 'base_version' => '', 'format' => 'wiki', 'exists' => false, 'media' => false,
-                'categories' => [], 'category_options' => $options, 'templates' => []];
+                'categories' => [], 'category_options' => $options, 'templates' => [], 'redirect_slug' => null];
         }
         $source = $page['source'] ?? '';
         $categories = (new PageRelations($this->db))->categories((int) $page['id']);
@@ -69,8 +70,11 @@ final class NormalizedPages
                 $configured[$identifier] = true;
             }
         }
+        $redirect = (new PageRedirects($this->db))->destination((int) $page['id']);
         return [
-            'slug' => $page['slug'], 'title' => $page['title'], 'source' => WikiRenderer::withoutCategoryMarkup($source),
+            'slug' => $page['slug'], 'title' => $page['title'], 'source' => WikiRenderer::withoutCategoryMarkup(
+                $redirect ? PageRedirects::withoutMarkup($source) : $source),
+            'redirect_slug' => $redirect['slug'] ?? PageRedirects::legacyDestination($source),
             'categories' => $categories,
             'category_options' => $options,
             'templates' => (new PageTemplates($this->db))->load((int) $page['id']),
@@ -84,8 +88,9 @@ final class NormalizedPages
         $user = $this->accounts->current(true);
         $page = $this->page($slug);
         $rows = $this->db->rows('SELECT r.revision_number AS id, r.title, COALESCE(r.source, \'\') AS source,
-            r.category_ids, r.templates, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
+            r.category_ids, r.templates, target.slug AS redirect_slug, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
             FROM page_revisions r LEFT JOIN users u ON u.id = r.created_by
+            LEFT JOIN pages target ON target.id = r.redirect_target_id
             WHERE r.page_id = ? AND r.revision_number < ? AND COALESCE(r.access_level_id, 1) <= ?
             AND COALESCE(r.is_expired, 0) = 0 ORDER BY r.revision_number DESC LIMIT 51',
             [$page['id'], $before, max(1, (int) $user['NIVEL'])]);
@@ -125,6 +130,7 @@ final class NormalizedPages
             $row['categories'] = array_values($categories);
             $row['source'] = WikiRenderer::withoutCategoryMarkup($row['source']);
             $row['templates'] = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
+            $row['redirect_slug'] ??= PageRedirects::legacyDestination($row['source']);
             unset($row['FOTO'], $row['category_ids']);
             return $row;
         }, $visibleRows);
@@ -217,7 +223,7 @@ final class NormalizedPages
                 throw new HttpError(409, 'edit_conflict', 'Outra edição foi salva. Recarregue a página antes de salvar.');
             }
             if ($restore !== null) {
-                $revision = $this->db->one('SELECT title, COALESCE(source, \'\') AS source, category_ids, templates FROM page_revisions WHERE page_id = ?
+                $revision = $this->db->one('SELECT title, COALESCE(source, \'\') AS source, category_ids, templates, redirect_target_id FROM page_revisions WHERE page_id = ?
                     AND revision_number = ? AND COALESCE(access_level_id, 1) <= ? AND COALESCE(is_expired, 0) = 0',
                     [$page['id'], $restore, (int) $user['NIVEL']]);
                 if (!$revision) {
@@ -285,17 +291,36 @@ final class NormalizedPages
             } elseif (array_key_exists('templates', $body)) {
                 $templates = PageTemplates::validate($body['templates']);
             }
+            $redirects = new PageRedirects($this->db);
+            $currentRedirect = $redirects->destination((int) $page['id']);
+            $currentRedirectId = isset($currentRedirect['id']) ? (int) $currentRedirect['id'] : null;
+            $redirectId = $currentRedirectId;
+            $legacyRedirect = PageRedirects::legacyDestination($source);
+            if ($restore !== null && $body['redirect_target_id'] !== null) {
+                $stored = $this->db->one('SELECT slug FROM pages WHERE id = ?', [$body['redirect_target_id']]);
+                if (!$stored) throw new HttpError(422, 'invalid_redirect', 'O destino desta revisão foi excluído.');
+                $redirectId = $redirects->validate($stored['slug'], (int) $page['id']);
+            } elseif (!$rebuild && array_key_exists('redirect_slug', $body)) {
+                $redirectId = $redirects->validate($body['redirect_slug'], (int) $page['id']);
+                $source = PageRedirects::withoutMarkup($source);
+            } elseif ($legacyRedirect !== null) {
+                $legacyTarget = NormalizedPageRepository::lookup($this->db, $legacyRedirect);
+                $redirectId = isset($legacyTarget['id']) && (int) $legacyTarget['id'] !== (int) $page['id'] ? (int) $legacyTarget['id'] : null;
+            } elseif ($restore !== null || PageRedirects::legacyDestination($page['source'] ?? '') !== null) {
+                $redirectId = null;
+            }
             $rendered = $this->render($page, $source, $templates);
+            $rendered['redirect_id'] = $redirectId;
             $edited = !$rebuild && ($new || $title !== $page['title'] || $source !== ($page['source'] ?? '')
-                || $categoryIds !== $currentIds || $templates !== $currentTemplates);
+                || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
             if ($edited) {
                 $templateStore->save((int) $page['id'], $currentTemplates, $templates);
                 $number++;
                 $this->db->run('INSERT INTO page_revisions
-                    (page_id, revision_number, slug, title, source, rendered_html, category_ids, templates,
+                    (page_id, revision_number, slug, title, source, rendered_html, category_ids, templates, redirect_target_id,
                      is_searchable, access_level_id, created_by, is_expired, created_at)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?)',
-                    [$page['id'], $number, $page['slug'], $title, $source, $rendered['html'], json_encode($categoryIds, JSON_THROW_ON_ERROR), PageTemplates::json($templates),
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)',
+                    [$page['id'], $number, $page['slug'], $title, $source, $rendered['html'], json_encode($categoryIds, JSON_THROW_ON_ERROR), PageTemplates::json($templates), $redirectId,
                      $page['is_searchable'], 1, $user['ID'], $now]);
                 $this->db->run('UPDATE pages SET title = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?',
                     [$title, $source, $now, $user['ID'], $page['id']]);

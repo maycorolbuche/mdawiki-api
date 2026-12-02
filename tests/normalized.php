@@ -561,6 +561,30 @@ $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
 check((int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() === 0,
     'Recalcular os vínculos não deve incluir artigos sem conteúdo.');
 
+$redirectPath = '/v1/pages/Origem-Redirecionamento';
+$redirectBody = ['title' => 'Origem Redirecionamento', 'source' => 'Texto da origem', 'base_version' => ''];
+$redirectCreated = $auth->handle('PUT', $redirectPath, [], $origin, $redirectBody, $csrf);
+check($redirectCreated->status === 200, 'A origem deve poder ser criada.');
+$redirectBody['base_version'] = $redirectCreated->body['data']['base_version'];
+$redirectSaved = $auth->handle('PUT', $redirectPath, [], $origin, $redirectBody + ['redirect_slug' => 'Especialidade-Teste'], $csrf);
+check($redirectSaved->status === 200 && $redirectSaved->body['data']['revision'] === 2,
+    'Mudar apenas o destino deve criar uma revisão.');
+$redirectInfo = $auth->handle('GET', $redirectPath, [], $origin)->body['data'];
+check($redirectInfo['redirect_slug'] === 'EspéciAlidade-Teste' && $redirectInfo['redirect_title'] === 'EspéciAlidade Teste',
+    'O artigo deve expor slug e título canônicos do destino.');
+$redirectBody['base_version'] = $redirectSaved->body['data']['base_version'];
+check($auth->handle('PUT', $redirectPath, [], $origin, $redirectBody + ['redirect_slug' => 'Origem-Redirecionamento'], $csrf)->status === 422,
+    'Um redirecionamento para a própria página deve ser bloqueado.');
+$redirectCleared = $auth->handle('PUT', $redirectPath, [], $origin, $redirectBody + ['redirect_slug' => null], $csrf);
+check($redirectCleared->status === 200 && $auth->handle('GET', $redirectPath, [], $origin)->body['data']['redirect_slug'] === null,
+    'Limpar o destino deve exibir novamente a página original.');
+$redirectRestored = $auth->handle('POST', $redirectPath . '/restore', [], $origin, [
+    'revision' => 2, 'base_version' => $redirectCleared->body['data']['base_version'],
+], $csrf);
+check($redirectRestored->status === 200
+    && $auth->handle('GET', $redirectPath . '/editor', [], $origin)->body['data']['redirect_slug'] === 'EspéciAlidade-Teste',
+    'Restaurar a revisão deve recuperar o redirecionamento pelo ID do destino.');
+
 $categoryPage = '/v1/pages/Editor-De-Categorias';
 $initial = $auth->handle('PUT', $categoryPage, [], $origin, [
     'title' => 'Editor de categorias',

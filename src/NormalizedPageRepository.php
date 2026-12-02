@@ -77,10 +77,11 @@ final class NormalizedPageRepository implements PageRepository
         $page['category_members'] = array_map(static fn (array $member): array => [
             'id' => (string) $member['id'], 'slug' => $member['slug'], 'title' => $member['title'],
         ], $members);
-        $redirect = $this->db->one('SELECT p.slug FROM page_redirects r JOIN pages p ON p.id = r.target_page_id
+        $redirect = $this->db->one('SELECT p.slug, COALESCE(p.title, p.slug) AS title FROM page_redirects r JOIN pages p ON p.id = r.target_page_id
             WHERE r.page_id = ? AND ' . self::PUBLIC_PAGE . ' ORDER BY r.position, r.id LIMIT 1',
             [$page['id']]);
         $page['redirect_slug'] = $redirect['slug'] ?? null;
+        $page['redirect_title'] = $redirect['title'] ?? null;
 
         return $page;
     }

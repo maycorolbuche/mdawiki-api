@@ -253,6 +253,7 @@ CREATE TABLE IF NOT EXISTS `page_revisions` (
   `source` longtext COLLATE utf8mb4_unicode_ci,
   `category_ids` json DEFAULT NULL,
   `templates` json DEFAULT NULL,
+  `redirect_target_id` bigint(20) unsigned DEFAULT NULL,
   `rendered_html` longtext COLLATE utf8mb4_unicode_ci,
   `is_searchable` tinyint(1) DEFAULT NULL,
   `access_level_id` int(11) DEFAULT NULL,
