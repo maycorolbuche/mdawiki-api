@@ -578,6 +578,21 @@ check($redirectList->status === 200
     && $listedRedirects['Origem-Redirecionamento']['destination'] === 'EspéciAlidade-Teste'
     && $listedRedirects['Origem-Redirecionamento']['destination_title'] === 'EspéciAlidade Teste',
     'A lista pública deve incluir a origem e o destino com o título canônico.');
+$redirectSearch = $auth->handle('GET', '/v1/search', ['q' => 'Origem Redirecionamento'], $origin);
+$redirectHit = $redirectSearch->body['data']['items'][0];
+$destinationText = $db->query("SELECT LEFT(plain_text, 240) FROM pages WHERE identifier = 'especialidade-teste'")->fetchColumn();
+check($redirectHit['slug'] === 'Origem-Redirecionamento' && $redirectHit['redirect_slug'] === 'EspéciAlidade-Teste'
+    && $redirectHit['redirect_title'] === 'EspéciAlidade Teste' && $redirectHit['description'] === $destinationText,
+    'A busca pelo título da origem deve retornar os dados do destino.');
+$db->beginTransaction();
+try {
+    $db->exec("UPDATE pages SET is_searchable = 0 WHERE identifier NOT IN ('origem-redirecionamento', 'especialidade-teste')");
+    $randomPages = $auth->handle('GET', '/v1/home', [], $origin)->body['data']['random'];
+    check(array_column($randomPages, 'slug') === ['EspéciAlidade-Teste'],
+        'A seleção aleatória deve excluir origens de redirecionamento mesmo quando têm conteúdo.');
+} finally {
+    $db->rollBack();
+}
 $redirectBody['base_version'] = $redirectSaved->body['data']['base_version'];
 check($auth->handle('PUT', $redirectPath, [], $origin, $redirectBody + ['redirect_slug' => 'Origem-Redirecionamento'], $csrf)->status === 422,
     'Um redirecionamento para a própria página deve ser bloqueado.');
