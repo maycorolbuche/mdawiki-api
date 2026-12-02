@@ -103,4 +103,14 @@ check($accented === "[Ciência e Saúde](/Ciência-e-Saúde#a_pe_firme) e [Ativi
 check(str_contains($wiki->renderMarkdown($accented, 'Teste')['html'], '/Ci%C3%AAncia-e-Sa%C3%BAde#a_pe_firme'),
     'O link publicado deve continuar navegável e preservar o destino e o fragmento.');
 
+
+$gallery = $converter->convert("{{Imagens}}\n{{Imagem:Logo Abelhinhas Laboriosas|link=Cartão de Abelhinhas Laboriosas|Legenda=[[Cartão de Abelhinhas Laboriosas|Abelhinhas Laboriosas]]}}\n{{/Imagens}}");
+check($gallery === ":::galeria\n[![Logo Abelhinhas Laboriosas](/i/Logo-Abelhinhas-Laboriosas)Abelhinhas Laboriosas](/Cartão-de-Abelhinhas-Laboriosas)\n:::\n",
+    'A conversão da galeria deve gerar links Markdown sem linhas vazias nem atributos codificados.');
+$galleryHtml = $wiki->renderMarkdown($gallery, 'Classes');
+check(str_contains($galleryHtml['html'], 'class="wiki-gallery-item"')
+    && str_contains($galleryHtml['html'], 'Abelhinhas Laboriosas</a>')
+    && $galleryHtml['links'][0]['slug'] === 'Cartão-de-Abelhinhas-Laboriosas'
+    && $galleryHtml['text'] === '', 'O link da galeria deve reunir imagem e legenda sem indexar o rótulo.');
+
 echo "Markdown OK\n";
