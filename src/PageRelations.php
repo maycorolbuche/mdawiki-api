@@ -35,11 +35,10 @@ final class PageRelations
             $this->db->run('INSERT INTO page_external_links (page_id, position, href, link_text) VALUES (?, ?, ?, ?)',
                 [$pageId, $i + 1, self::field($link['url']), self::field($link['title'])]);
         }
-        if ($rendered['redirect'] !== null) {
-            $id = $this->target($rendered['redirect']);
-            if ($id !== null && $id !== $pageId) {
-                $this->db->run('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (?, ?, 1)', [$pageId, $id]);
-            }
+        $redirectId = array_key_exists('redirect_id', $rendered) ? $rendered['redirect_id']
+            : ($rendered['redirect'] === null ? null : $this->target($rendered['redirect']));
+        if ($redirectId !== null && $redirectId !== $pageId) {
+            $this->db->run('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (?, ?, 1)', [$pageId, $redirectId]);
         }
 
         preg_match_all('~{{Incluir:([^{}]+)}}~iu', $source, $includes);

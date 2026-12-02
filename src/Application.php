@@ -187,6 +187,7 @@ final class Application
             'category_members' => $row['category_members'] ?? [],
             'missing_links' => $row['missing_links'] ?? [],
             'redirect_slug' => $row['redirect_slug'] ?? null,
+            'redirect_title' => isset($row['redirect_title']) ? html_entity_decode($row['redirect_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8') : null,
             'image_usage' => $row['image_usage'] ?? [],
             ...(($this->config['normalized_read_only'] ?? false) ? ['read_only' => !($this->config['normalized_editor'] ?? false) || ($row['kind'] ?? '') === 'image'] : []),
         ];
