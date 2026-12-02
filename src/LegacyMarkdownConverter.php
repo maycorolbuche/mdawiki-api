@@ -111,6 +111,9 @@ final class LegacyMarkdownConverter
                         return Database::id(rawurldecode($link[2])) === Database::id($destination) ? $link[1] : $link[0];
                     }, $caption);
                     if ($label === $caption || preg_match('/(?<!\\\\)[\[\]]/', $label)) return $image[0];
+                    if (str_starts_with($destination, '/Especialidade-')) {
+                        $label = str_replace("**\\\n", '**', $label);
+                    }
                     $layout = preg_replace('/\{(?:link|caption)=[^{}\n]+\}/', '', $image[2]);
                     return '[' . $image[1] . $layout . $label . '](' . $destination . ')';
                 }, $items);

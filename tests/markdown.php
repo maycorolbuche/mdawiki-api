@@ -113,4 +113,7 @@ check(str_contains($galleryHtml['html'], 'class="wiki-gallery-item"')
     && $galleryHtml['links'][0]['slug'] === 'Cartão-de-Abelhinhas-Laboriosas'
     && $galleryHtml['text'] === '', 'O link da galeria deve reunir imagem e legenda sem indexar o rótulo.');
 
+$honorGallery = $converter->convert("{{Imagens}}\n{{Imagem:AD001|link=Especialidade de Alívio da Fome|Legenda='''AD-001'''-//-[[Especialidade de Alívio da Fome|Alívio da Fome]]}}\n{{/Imagens}}");
+check($honorGallery === ":::galeria\n[![AD001](/i/AD001)**AD-001**Alívio da Fome](/Especialidade-de-Alívio-da-Fome)\n:::\n",
+    'A legenda de especialidade deve ter código e nome na mesma linha.');
 echo "Markdown OK\n";
