@@ -236,7 +236,12 @@ final class NormalizedPages
         return $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX], $migrateCategories);
     }
 
-    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, bool $migrateCategories = false): array
+    public function rebuildCacheIfStale(string $slug, string $cutoff): void
+    {
+        $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX], staleBefore: $cutoff);
+    }
+
+    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, bool $migrateCategories = false, ?string $staleBefore = null): array
     {
         $pdo = $this->db->pdo;
         $ownsTransaction = !$pdo->inTransaction();
@@ -244,6 +249,12 @@ final class NormalizedPages
         try {
             $creating = !$rebuild && $restore === null && ($body['base_version'] ?? null) === '';
             $page = $this->page($slug, !$creating, $creating);
+            // Recheck under the row lock so concurrent readers do not rebuild the same article.
+            if ($staleBefore !== null && (!(bool) $page['is_searchable']
+                || ($page['rebuilt_at'] !== null && $page['rebuilt_at'] >= $staleBefore))) {
+                if ($ownsTransaction) $pdo->commit();
+                return [];
+            }
             if (!$rebuild && (!is_string($body['base_version'] ?? null)
                 || !hash_equals($this->version($page), $body['base_version']))) {
                 throw new HttpError(409, 'edit_conflict', 'Outra edição foi salva. Recarregue a página antes de salvar.');
