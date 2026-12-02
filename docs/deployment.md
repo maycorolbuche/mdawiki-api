@@ -93,3 +93,23 @@ php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --rollba
 Ambos reconstroem as relações pelo fluxo da API. O histórico anterior é
 preservado. O código de saída é 1 quando há páginas para revisar. Use o relatório
 para localizar cada ocorrência.
+
+## Converter o histórico para Markdown
+
+A partir desta versão, `page_revisions.source` armazena Markdown. A coluna de
+formato permanece em `pages`, pois artigos atuais ainda podem usar wiki.
+
+Na base que já recebeu a migration 008, faça backup e execute a rotina com os
+editores e processos que gravam revisões pausados. Implante a API desta versão
+antes de voltar a permitir gravações.
+
+```sh
+php bin/migrate-revisions-markdown.php > revisoes-simulacao.ndjson
+php bin/migrate-revisions-markdown.php --apply > revisoes-conversao.ndjson
+```
+
+A aplicação converte em lotes e remove `page_revisions.source_format` ao final.
+Os IDs, datas, autores, vínculos e o HTML histórico são preservados. O estado
+`legacy_block` indica uma revisão armazenada como bloco de código Markdown, com
+o wiki original intacto para que a restauração continue disponível. A mesma
+regra vale para novas revisões de artigos que ainda usam o editor wiki.

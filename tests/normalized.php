@@ -17,6 +17,7 @@ $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
+$db->exec('ALTER TABLE page_revisions DROP COLUMN source_format');
 
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
@@ -644,7 +645,7 @@ check($restored->status === 200, 'Restauração da revisão com categorias falho
 $updated = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
 check(array_column($updated['categories'], 'title') === ['Categoria Nova'], 'A restauração deve recuperar as categorias da revisão.');
 $omitted = $auth->handle('PUT', $categoryPage, [], $origin, [
-    'title' => $updated['title'], 'source' => 'Texto atualizado',
+    'title' => $updated['title'], 'source' => 'Texto atualizado', 'format' => $updated['format'],
     'base_version' => $updated['base_version'],
 ], $csrf);
 check($omitted->status === 200, 'Salvar apenas o texto deve continuar funcionando.');
@@ -663,12 +664,12 @@ $db->exec("UPDATE page_revisions r JOIN pages p ON p.id = r.page_id
     SET r.category_ids = NULL WHERE p.identifier = 'editor-de-categorias' AND r.revision_number = 1");
 $legacyHistory = $auth->handle('GET', $categoryPage . '/history', [], $origin)->body['data']['revisions'];
 $legacyRevision = array_column($legacyHistory, null, 'id')[1];
-check($legacyRevision['source'] === 'Texto' && $legacyRevision['categories'] === [
+check(MDAWiki\MarkdownRevisionSource::legacySource($legacyRevision['source']) === '{{Categorias:Categoria Histórica}}Texto' && $legacyRevision['categories'] === [
     ['key' => 'categoria-historica', 'title' => 'Categoria Histórica'],
 ], 'O histórico deve separar a marcação de categorias nas revisões legadas.');
 
 $migrationPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'editor-de-categorias'")->fetchColumn();
-$db->prepare('UPDATE pages SET source = ? WHERE id = ?')
+$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?")
     ->execute(["Antes\r\n{{Categorias:Atividades do Acervo}}\r\nDepois{{Categoria:}}", $migrationPageId]);
 $revisionMetadata = "SELECT id, revision_number, created_by, created_at FROM page_revisions
     WHERE page_id = $migrationPageId ORDER BY id";
@@ -762,7 +763,7 @@ $pathfinder = ['template' => 'pathfinder_honor', 'meta' => [
     'is_obsolete' => true, 'color_scheme' => 'HM',
 ]];
 $pathfinderPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-    ['source' => '', 'templates' => [$pathfinder]], $csrf);
+    ['source' => '', 'format' => 'markdown', 'templates' => [$pathfinder]], $csrf);
 $html = $pathfinderPreview->body['data']['html'] ?? '';
 check($pathfinderPreview->status === 200 && str_contains($html, '015')
     && str_contains($html, '#3C2415') && !str_contains($html, '#1E90FF')
@@ -773,7 +774,7 @@ foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] a
     $bad = $pathfinder;
     $bad['meta'][$field] = $invalid;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422,
         "Desbravadores deve rejeitar um valor inválido para $field.");
 }
 
@@ -781,7 +782,7 @@ $master = ['template' => 'pathfinder_honor', 'meta' => [
     'area_code' => 'AM', 'code' => 5, 'icon' => 'Sample', 'year' => 2026, 'master' => true,
 ]];
 $masterPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-    ['source' => '', 'templates' => [$master]], $csrf);
+    ['source' => '', 'format' => 'markdown', 'templates' => [$master]], $csrf);
 $masterHtml = $masterPreview->body['data']['html'] ?? '';
 check($masterPreview->status === 200 && str_contains($masterHtml, 'ME-005')
     && str_contains($masterHtml, '#101F5B'), 'Mestrado deve usar ME e a paleta da área selecionada.');
@@ -789,27 +790,27 @@ foreach ([0, 1000] as $invalidCode) {
     $bad = $master;
     $bad['meta']['code'] = $invalidCode;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
 }
 
 foreach (['area_code' => 'ZZ', 'code' => 0] as $field => $invalid) {
     $bad = $honorTemplate;
     $bad['meta'][$field] = $invalid;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422,
         "Aventureiros deve rejeitar um valor inválido para $field.");
 }
 
 foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     $meta = ['area_code' => 'AM', 'icon' => 'Sample', 'color_scheme' => 'AR'];
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
+        ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
     $html = $preview->body['data']['html'] ?? '';
     check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
         'Campos opcionais vazios devem aparecer com hífen.');
     $withoutIcon = array_replace($meta, ['icon' => '']);
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
+        ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
     $html = $preview->body['data']['html'] ?? '';
     check($preview->status === 200 && str_contains($html, 'templ_especialidade_')
         && substr_count($html, '<img ') === 1, 'Uma especialidade sem ícone deve mostrar apenas o emblema do clube.');
@@ -818,7 +819,7 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
         $withoutArea = array_replace($meta, ['area_code' => '', 'icon' => '', 'is_obsolete' => $obsolete]);
         if ($kind === 'pathfinder_honor') $withoutArea['master'] = true;
         $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-            ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
+            ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
         $html = $preview->body['data']['html'] ?? '';
         check($preview->status === 200 && !str_contains($html, 'templ_especialidade_')
             && str_contains($html, 'Especialidade Descontinuada') === $obsolete,
@@ -943,7 +944,7 @@ check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'ti
 $legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
 $db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
 $db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute(["{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}" . "\r\nHistórico", $legacyPageId]);
+    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki("{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}\r\nHistórico"), $legacyPageId]);
 $migrationDb = new MDAWiki\Database($db);
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
     && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
@@ -969,6 +970,6 @@ $editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'
 check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
     'O editor deve ler o novo formato e a fonte convertida.');
 $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
-check($revision['format'] === 'wiki' && $revision['source'] === $wikiSource, 'A revisão existente deve preservar fonte e formato.');
+check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
 check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
 check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');
