@@ -181,6 +181,7 @@ final class Application
             'updated_at' => $row['updated_at'] ?? null,
             'canonical_url' => $this->config['frontend_url'] . '/' . rawurlencode($slug) . '/',
             'categories' => $row['categories'] ?? [],
+            'disambiguations' => $row['disambiguations'] ?? [],
             'mentions' => $row['mentions'] ?? [],
             'related_pages' => $row['related_pages'] ?? [],
             'category_members' => $row['category_members'] ?? [],
