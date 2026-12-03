@@ -51,8 +51,16 @@ final class LegacyMarkdownConverter
                 };
                 return "\n\n" . $protect($directive) . "\n\n";
             }, $source);
-        $source = preg_replace_callback('/\{\|(.*?)\|\}/su', fn (array $m): string =>
-            "\n\n" . $protect($this->table($m[1])) . "\n\n", $source);
+        $tables = [];
+        $source = preg_replace_callback('/(?:(^\h*\{\|(.*?)\|\}\h*$)|\{\|(.*?)\|\})/msu',
+            function (array $m) use ($protect, &$tables): string {
+                $token = $protect($this->table($m[3] ?? $m[2]));
+                if ($m[1] !== '') {
+                    $tables[$token] = true;
+                    return $token;
+                }
+                return "\n\n" . $token . "\n\n";
+            }, $source);
         $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
         $source = preg_replace_callback(
             '/^(\h*(?![#@%*=]|\[\[[#@%]=)[^\s\n][^\n]*:\h*)\n(?:\h*\n)*(#@(?![#@%*])[^\n]*(?:\n#@(?![#@%*])[^\n]*)*)/mu',
@@ -63,7 +71,18 @@ final class LegacyMarkdownConverter
         $previous = '';
         $result = [];
         $plain = false;
+        $itemIndent = '';
         foreach (explode("\n", $source) as $line) {
+            if (isset($tables[$line])) {
+                if ($result !== [] && end($result) !== '') $result[] = '';
+                if ($previous !== '') {
+                    $tokens[$line] = str_replace("\n", "\n" . $itemIndent, $tokens[$line]);
+                }
+                $result[] = ($previous !== '' ? $itemIndent : '') . $line;
+                $result[] = '';
+                $plain = false;
+                continue;
+            }
             if (preg_match('/^([#@%*]*)(?:\[\[([#@%])=(\d+)\]\])?(.*)$/u', $line, $list) && ($list[1] !== '' || $list[2] !== '')) {
                 $plain = false;
                 $levels = $list[1] . $list[2];
@@ -77,7 +96,9 @@ final class LegacyMarkdownConverter
                 $indent = '';
                 for ($i = 0; $i < $depth; $i++) $indent .= str_repeat(' ', strlen(self::marker($levels[$i], $counters[$i])) + 1);
                 $counters[$depth] = $number;
-                $result[] = $indent . self::marker($levels[$depth], $number) . ' ' . $this->inline(trim($list[4]));
+                $marker = self::marker($levels[$depth], $number);
+                $itemIndent = $indent . str_repeat(' ', strlen($marker) + 1);
+                $result[] = $indent . $marker . ' ' . $this->inline(trim($list[4]));
                 $previous = $levels;
                 continue;
             }
@@ -246,7 +267,7 @@ final class LegacyMarkdownConverter
         if (stripos($table, 'tabela-imgs') !== false || preg_match('/^\|![^!\n]+!/m', $table)) {
             throw new \RuntimeException('Tabela de imagens ou com estilo próprio requer conferência do layout.');
         }
-        $rows = preg_split('/^\|!(?:[^!\n]*)!-\s*$/m', $table);
+        $rows = preg_split('/^\|(?:![^!\n]*!)?-\h*$/m', $table);
         $options = trim(array_shift($rows));
         if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*100%;")?$/iD', $options)) {
             throw new \RuntimeException('Tabela com opções que exigem revisão.');

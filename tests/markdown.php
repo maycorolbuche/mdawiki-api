@@ -35,6 +35,12 @@ check($converted === "Fim do requisito.\n\n- Sugestão de temas para estudo:\n  
 $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<li>Sugestão de temas para estudo:\s*<ol type="a" start="1">\s*<li>Habitat</li>~u', $rendered['html']) === 1,
     'A lista alfabética órfã deve ser renderizada dentro do item introdutório.');
+$converted = $converter->convert("1º parágrafo.\n#Provas\n#@Correr 600 metros\n{|\n|!!-\n|Idade\n|10\n|-\n|Feminino\n|2:48\n|}\n#[[@=2]]Próxima prova\n#Próximo requisito");
+check(str_contains($converted, "   a. Correr 600 metros\n\n      | Idade | 10 |\n      | --- | --- |\n      | Feminino | 2:48 |\n\n   b. Próxima prova\n2. Próximo requisito"),
+    'A tabela com separadores mistos deve ficar dentro do item e preservar a sequência da lista.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<ol type="a" start="1">\s*<li>\s*<p>Correr 600 metros</p>\s*<table>~u', $rendered['html']) === 1,
+    'Uma tabela dentro do item deve preservar os marcadores alfabéticos no HTML.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
