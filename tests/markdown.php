@@ -29,6 +29,12 @@ check(str_contains($wiki->renderMarkdown("1. Pai\n   a. Único", 'Teste')['html'
     'Um único subitem alfabético deve ser reconhecido.');
 check(str_contains($wiki->renderMarkdown("1. Pai\n   III. Único", 'Teste')['html'], '<ol type="I" start="3"'),
     'O valor inicial romano deve ser preservado.');
+$converted = $converter->convert("Fim do requisito.\nSugestão de temas para estudo: \n#@Habitat \n#@Metamorfose\nObservações.");
+check($converted === "Fim do requisito.\n\n- Sugestão de temas para estudo:\n  a. Habitat\n  b. Metamorfose\n\nObservações.\n",
+    'O texto introdutório deve virar o item pai da lista alfabética órfã.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<li>Sugestão de temas para estudo:\s*<ol type="a" start="1">\s*<li>Habitat</li>~u', $rendered['html']) === 1,
+    'A lista alfabética órfã deve ser renderizada dentro do item introdutório.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
