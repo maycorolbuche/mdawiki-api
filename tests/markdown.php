@@ -142,6 +142,13 @@ check(str_contains($rendered['html'], '<th><span class="d-block text-center"><st
 $converted = $converter->convert("{|class=\"tabela-artigo\" style=\"width: 470px;\"\n|!!-\n|Ano\n|Evento\n|!!-\n|'''2019'''\n|Campori\n|}");
 check($converted === "| Ano | Evento |\n| --- | --- |\n| **2019** | Campori |\n",
     'A largura fixa da tabela legada deve dar lugar ao layout padrão GFM.');
+$converted = $converter->convert("{|class=\"tabela-artigo\" style=\"width: 40%;\"\n|!!-\n|Tamanho\n|!!-\n|40 L\n|}\n{{TamanhoTexto:3}}'''====Ajustes===='''{{/TamanhoTexto}}\n====Carga====Texto *literal*.\n{{TamanhoTexto:3}}Veja {{TamanhoTexto:4}}a tabela{{/TamanhoTexto}}.{{/TamanhoTexto}}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], '<table>')
+    && array_column($rendered['headings'], 'id') === ['ajustes', 'carga']
+    && str_contains($rendered['text'], 'Texto *literal*.')
+    && str_contains($rendered['html'], 'Veja a tabela.'),
+    'A conversão deve aceitar largura percentual, preservar os títulos e manter os asteriscos literais.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),

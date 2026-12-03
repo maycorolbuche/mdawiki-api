@@ -79,6 +79,9 @@ final class LegacyMarkdownConverter
             $source
         );
         $source = preg_replace('/^---(?=[^\s-])/m', "---\n\n", $source);
+        $source = preg_replace('/(\{\{TamanhoTexto:[1-7]\}\})[^\n]*?\K\{\{TamanhoTexto:[1-7]\}\}([^\n{}]+)\{\{\/TamanhoTexto\}\}(?=[^\n]*\{\{\/TamanhoTexto\}\})/imu', '$2', $source);
+        $source = preg_replace("/^\h*\{\{TamanhoTexto:[1-7]\}\}'''(={2,6}[^=\n]+={2,6})'''\{\{\/TamanhoTexto\}\}\h*$/imu", '$1', $source);
+        $source = preg_replace('/^\h*(={2,6})([^=\n]+)\1(?=\S)/mu', "$0\n\n", $source);
         $counters = [];
         $previous = '';
         $result = [];
@@ -131,7 +134,10 @@ final class LegacyMarkdownConverter
                 $isPlain = trim($line) !== '' && !str_starts_with(ltrim($line), $prefix);
                 if ($isPlain && $plain) $result[array_key_last($result)] .= '\\';
                 $plain = $isPlain;
-                $result[] = $this->inline($isPlain ? ltrim($line, " \t") : $line);
+                if ($isPlain) {
+                    $line = preg_replace('/(?<![\x27\\\\])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\x27)/u', '\\\\*$1\\\\*', ltrim($line, " \t"));
+                }
+                $result[] = $this->inline($line);
                 continue;
             }
             $plain = false;
@@ -328,7 +334,7 @@ final class LegacyMarkdownConverter
         $rows = preg_split('/^\|(?:![^!\n]*!)?-\h*$/m', $body, -1, PREG_SPLIT_NO_EMPTY);
         $rows = array_values(array_filter($rows, static fn (string $row): bool => trim($row) !== ''));
         if ($rows === []) return '';
-        if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*(?:100%|[1-9]\d*px);")?$/iD', $options)) {
+        if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*(?:(?:100|[1-9]\d?)%|[1-9]\d*px);")?$/iD', $options)) {
             throw new \RuntimeException('Tabela com opções que exigem revisão.');
         }
         $cells = [];

@@ -79,6 +79,8 @@ final class MarkdownMigration
         $body = LegacyMarkdownConverter::withoutEditorialTemplates($source);
         // The legacy renderer drops the last character of a definition term without a colon.
         $legacyBody = preg_replace('~\[codigo\].*?\[/codigo\](*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|^;[^:\r\n]+(?=\r?$)~imsu', '$0:', $body);
+        $legacyBody = preg_replace_callback('/^={2,6}[^\r\n]*/m',
+            static fn (array $heading): string => preg_replace('~\{\{(?:Cor:[^{}\r\n]*|/Cor)\}\}~iu', '', $heading[0]), $legacyBody);
         $before = $this->renderer->render($legacyBody, $row['slug'], templates: $templates);
         if ($body !== $source) {
             $after = $this->renderer->renderMarkdown($this->converter->convert($body), $row['slug'], $templates);
