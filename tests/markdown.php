@@ -109,6 +109,14 @@ check($converter->convert('{{Imagem:Divisas de Classes|alinhamento=right|Divisas
     "![Divisas de Classes](/i/Divisas-de-Classes){align=right}\n", 'O nome posicional repetido deve ser aceito.');
 check($converter->convert('{{Imagem:Nome anterior|largura=100|Nome final}}') ===
     "![Nome final](/i/Nome-final){width=100}\n", 'O último nome posicional deve definir a imagem, como no legado.');
+$db->pdo->exec("INSERT INTO pages VALUES (2, 'secoes', 'Seções', '## Desbravadores' || char(10) || 'Abertura.' || char(10) || '### Líder' || char(10) || 'Subseção.', 'markdown', 1, 'article')");
+$converted = $converter->convert('{{Incluir:Seções#Desbravadores}}');
+check($converted === "::incluir[/Seções#desbravadores]{subsecoes=nao}\n", 'A conversão deve manter o limite da seção legada.');
+$included = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($included['html'], 'Abertura.') && !str_contains($included['html'], 'Subseção.')
+    && str_contains($wiki->renderMarkdown('::incluir[/Seções#desbravadores]', 'Teste')['html'], 'Subseção.')
+    && !str_contains($wiki->render('{{Incluir:Seções#Desbravadores}}', 'Teste')['html'], 'Subseção.'),
+    'Inclusões legadas devem parar no primeiro subtítulo mesmo quando o destino já foi convertido.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),

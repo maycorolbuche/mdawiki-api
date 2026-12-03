@@ -26,7 +26,7 @@ final class MarkdownSyntax
         return implode("\n", $lines);
     }
 
-    public static function section(string $source, string $section, bool $markdown): string
+    public static function section(string $source, string $section, bool $markdown, bool $includeSubsections = true): string
     {
         if ($section === '') return $source;
         $level = null;
@@ -41,7 +41,7 @@ final class MarkdownSyntax
             if (str_starts_with($line, $mark)) {
                 $line = substr($line, strlen($mark));
                 preg_match($pattern, $line, $heading);
-                if ($inside && ($level === null || strlen($heading[1]) <= $level)) {
+                if ($inside && ($level === null || !$includeSubsections || strlen($heading[1]) <= $level)) {
                     $done = true;
                     break;
                 }
