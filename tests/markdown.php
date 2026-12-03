@@ -49,6 +49,13 @@ check(preg_match('~<ol type="a" start="26">\s*<li>Roubar a bola</li>\s*<li>Falta
     'A lista alfabética deve manter a posição inicial e a sublista dentro de aa.');
 check(str_contains($wiki->renderMarkdown("aa. Faltas coletivas\nab. Armadilha", 'Teste')['html'], '<ol type="a" start="27">'),
     'Uma lista pode iniciar com um marcador de mais de uma letra.');
+$converted = $converter->convert("#Demonstre o seguinte'''*''':\n#@Junto\n'''*''' Observação.");
+check($converted === "1. Demonstre o seguinte\\*:\n   a. Junto\n\n\\* Observação.\n",
+    'O asterisco em negrito deve permanecer literal no Markdown.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], 'seguinte*:')
+    && str_contains($rendered['html'], '<p>* Observação.</p>'),
+    'O asterisco da chamada e o da nota devem continuar visíveis.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
