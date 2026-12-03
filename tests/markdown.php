@@ -145,4 +145,11 @@ check($references === "Introdução.\n\n## Referências\n- [Divisão Sul America
     'A conversão deve descartar Mais Links e gerar referências com as URLs completas.');
 check(trim(\MDAWiki\LegacyMarkdownConverter::withoutEditorialTemplates($referenceSource)) === 'Introdução.',
     'A comparação da migração deve isolar o corpo comum do artigo.');
+$flag = $converter->convert("*'''{{Cor:navy}}Azul{{/Cor}}:''' Lealdade.");
+check($flag === "- **Azul:** Lealdade.\n", 'A cor wiki deve sair, preservando o texto e o negrito.');
+$oldColors = ":::cor{valor=navy}\n**[Azul]{cor=navy}:** Lealdade.\n:::\n\n\`[Azul]{cor=navy}\`";
+check(trim(\MDAWiki\LegacyMarkdownConverter::withoutMarkdownColors($oldColors))
+    === "**Azul:** Lealdade.\n\n\n\`[Azul]{cor=navy}\`", 'A limpeza deve manter a legenda e preservar o código inline.');
+check($converter->convert(';[[Triângulo]]:Crescimento físico') === "- **[Triângulo](/Triângulo)** Crescimento físico\n",
+    'A definição wiki deve preservar o termo, o link e a descrição.');
 echo "Markdown OK\n";

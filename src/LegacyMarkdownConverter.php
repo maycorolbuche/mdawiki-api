@@ -38,9 +38,7 @@ final class LegacyMarkdownConverter
                     'mais_links' => '',
                 };
             }, $source);
-        $source = preg_replace_callback('/^\h*\{\{Cor:(#[0-9a-f]{3,8}|[a-z]{1,20})\}\}\h*$\n(.*?)^\h*\{\{\/Cor\}\}\h*$/imsu',
-            static fn (array $m): string => "\n\n" . $protect(':::cor{valor=' . $m[1] . '}')
-                . "\n\n" . $m[2] . "\n\n" . $protect(':::') . "\n\n", $source);
+        $source = preg_replace('~\{\{(?:Cor:[^{}\n]*|/Cor)\}\}~iu', '', $source);
         $source = preg_replace_callback('/\{\{(Imagens|Centro|Direita|Colunas:\d+)\}\}|\{\{\/(Imagens|Centro|Direita|Colunas)\}\}/iu',
             static function (array $m) use ($protect): string {
                 $name = mb_strtolower($m[1]);
@@ -55,6 +53,7 @@ final class LegacyMarkdownConverter
             }, $source);
         $source = preg_replace_callback('/\{\|(.*?)\|\}/su', fn (array $m): string =>
             "\n\n" . $protect($this->table($m[1])) . "\n\n", $source);
+        $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
         $counters = [];
         $previous = '';
         $result = [];
@@ -180,7 +179,6 @@ final class LegacyMarkdownConverter
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
         $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
-        $value = preg_replace('/\{\{Cor:([^{}]+)\}\}(.+?)\{\{\/Cor\}\}/iu', '[$2]{cor=$1}', $value);
         $value = preg_replace('/\{\{TamanhoTexto:([1-7])\}\}(.+?)\{\{\/TamanhoTexto\}\}/iu', '[$2]{tamanho=$1}', $value);
         // A trailing legacy break would become a literal backslash at the end of a Markdown block.
         $value = preg_replace('~(?:-//-\h*)+$~D', '', $value);
@@ -266,6 +264,30 @@ final class LegacyMarkdownConverter
             }, $row);
             return '| ' . implode(' | ', $cells) . ' |';
         }, $cells));
+    }
+
+    public static function withoutMarkdownColors(string $source): string
+    {
+        $blocks = [];
+        $changed = false;
+        $result = MarkdownSyntax::lines($source, static function (string $line) use (&$blocks, &$changed): string {
+            if (preg_match('/^\h*:::([a-z][a-z-]*)(?:\{[^}]*\})?\h*$/iD', $line, $block)) {
+                $blocks[] = $block[1];
+                if ($block[1] !== 'cor') return $line;
+                $changed = true;
+                return '';
+            }
+            if (trim($line) === ':::') {
+                if (array_pop($blocks) !== 'cor') return $line;
+                $changed = true;
+                return '';
+            }
+            $clean = preg_replace_callback('/(\x60+)(.*?)\1|\[([^\[\]\n]+)\]\{cor=[^{}\n]+\}|\{\{(?:Cor:[^{}\n]*|\/Cor)\}\}/iu',
+                static fn (array $match): string => $match[0][0] === "\x60" ? $match[0] : ($match[3] ?? ''), $line);
+            $changed = $changed || $clean !== $line;
+            return $clean;
+        });
+        return $changed ? ltrim($result, "\n") : $source;
     }
 
     public static function withoutEditorialTemplates(string $source): string
