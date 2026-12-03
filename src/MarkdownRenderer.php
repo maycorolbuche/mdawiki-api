@@ -68,6 +68,10 @@ final class MarkdownRenderer
                 return "\n" . $stash($m[1] ?? 'close', $m[2] ?? '') . "\n";
             }
             if (preg_match('/^\s*<!--.*-->\s*$/D', $line)) return '';
+            if (preg_match('/^\h*\|/', $line)) {
+                $line = preg_replace_callback('/(?<=\|)\h*::video\[([^\]|\n]+)\](?:\{([^}|\n]+)\})?\h*(?=\||$)/',
+                    static fn (array $m): string => ' ' . $stash('video', $m[1] . "\n" . ($m[2] ?? '')) . ' ', $line);
+            }
             // Protect wiki attributes from Markdown emphasis without rewriting code spans.
             return preg_replace_callback('/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado)\}/u',
                 static fn (array $m): string => $m[0][0] === '`' ? $m[0]
@@ -112,6 +116,12 @@ final class MarkdownRenderer
             } elseif (in_array('galeria', $blocks, true)) {
                 $node->setAttribute('class', 'wiki-gallery-item');
             }
+        }
+        foreach ($xpath->query('.//td|.//th', $root) as $cell) {
+            $token = $cell->textContent;
+            if (($operations[$token][0] ?? null) !== 'video') continue;
+            $cell->textContent = '';
+            $cell->appendChild($doc->createElement('p', $token));
         }
         foreach (iterator_to_array($xpath->query('.//img', $root)) as $image) {
             $this->image($image, $meta, $operations, $prefix, $converter);
