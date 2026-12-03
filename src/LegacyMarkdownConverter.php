@@ -111,6 +111,10 @@ final class LegacyMarkdownConverter
                 $marker = self::marker($levels[$depth], $number);
                 $itemIndent = $indent . str_repeat(' ', strlen($marker) + 1);
                 $content = preg_replace('/^(\d{1,9})([.)])(?=\h)/', '$1\\\\$2', trim($list[4]));
+                if ($marker === '-' && $content === '') {
+                    // An empty dash immediately after text can become a Setext heading.
+                    $content = '<!-- -->';
+                }
                 $result[] = $indent . $marker . ($content !== '' ? ' ' . $this->inline($content) : '');
                 $previous = $levels;
                 continue;
