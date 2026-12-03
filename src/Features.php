@@ -86,6 +86,7 @@ final class Features
                 $method==='POST' && $path==='/v1/visits' => $this->visit($body),
                 $method==='GET' && preg_match('~^/v1/view/([^/]+)$~D',$path,$m)===1 => $this->view(rawurldecode($m[1])),
                 $method==='GET' && preg_match('~^/v1/users(?:/(\d+))?$~D',$path,$m)===1 => $this->users($query,isset($m[1])?(int)$m[1]:null),
+                $method==='POST' && $path==='/v1/ai/page-suggestion' => $this->suggestPage($body),
                 preg_match('~^/v1/pages/([^/]+)/(editor|history|preview|restore|rebuild)$~D',$path,$m)===1 => $this->pageAction($method,rawurldecode($m[1]),$m[2],$query,$body),
                 $method==='PUT' && preg_match('~^/v1/pages/([^/]+)$~D',$path,$m)===1 => ($this->config['normalized_editor'] ?? false)
                     ? $this->normalizedPages()->save($this->slug(rawurldecode($m[1])), $body)
@@ -116,10 +117,19 @@ final class Features
     }
     private function pageAction(string $method,string $slug,string $action,array $query,array $body): array {
         $slug=$this->slug($slug);
+        if ($method === 'GET' && $action === 'editor') {
+            $editor = ($this->config['normalized_editor'] ?? false)
+                ? $this->normalizedPages()->editor($slug)
+                : $this->pages->editor($slug);
+            $ai = new PageAi($this->config['ai'] ?? []);
+            $editor['ai_available'] = $ai->configured() && empty($editor['media'])
+                && empty($editor['redirect_slug']) && ($editor['format'] ?? null) === 'markdown'
+                && $ai->allows($this->accounts->current(true));
+            return $editor;
+        }
         if ($this->config['normalized_editor'] ?? false) {
             $pages = $this->normalizedPages();
             return match ([$method, $action]) {
-                ['GET', 'editor'] => $pages->editor($slug),
                 ['GET', 'history'] => $pages->history($slug, $this->integer($query['before'] ?? PHP_INT_MAX, 1, PHP_INT_MAX),
                     isset($query['revision']) ? $this->integer($query['revision'], 1, PHP_INT_MAX) : null),
                 ['POST', 'preview'] => $pages->preview($slug, $body),
@@ -128,7 +138,6 @@ final class Features
                 default => throw new HttpError(405, 'method_not_allowed', 'Método não permitido.'),
             };
         }
-        if ($method==='GET' && $action==='editor') return $this->pages->editor($slug);
         if ($method==='GET' && $action==='history') return $this->pages->history($slug,$this->integer($query['before'] ?? PHP_INT_MAX,1,PHP_INT_MAX));
         if ($method==='POST' && $action==='preview') return $this->pages->preview($slug,$body);
         if ($method==='POST' && $action==='rebuild') return $this->pages->rebuild($slug);
@@ -140,6 +149,26 @@ final class Features
         }
         throw new HttpError(405,'method_not_allowed','Método não permitido.');
     }
+    private function suggestPage(array $body): array
+    {
+        $user = $this->accounts->current(true);
+        $ai = new PageAi($this->config['ai'] ?? []);
+        if (!$ai->allows($user)) {
+            throw new HttpError(403, 'permission_denied', 'Acesso à IA restrito à conta autorizada.');
+        }
+        if (!$ai->configured()) {
+            throw new HttpError(503, 'ai_unavailable', 'As sugestões de IA estão desativadas ou indisponíveis.');
+        }
+        $slug = $this->slug(is_string($body['slug'] ?? null) ? $body['slug'] : '');
+        $editor = $this->pageAction('GET', $slug, 'editor', [], []);
+        if (!$editor['ai_available']) {
+            throw new HttpError(422, 'ai_page_unsupported', 'As sugestões estão disponíveis para artigos em Markdown.');
+        }
+        $this->rate->check('page-ai:' . $user['ID'], 10, 60);
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        return $ai->suggest($editor, $body);
+    }
+
     private function integer(mixed $value,int $min,int $max): int { $n=filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>$min,'max_range'=>$max]]);if ($n===false) throw new HttpError(422,'invalid_pagination','Paginação inválida.');return $n; }
     private function bounds(array $q): array {return [$this->integer($q['limit'] ?? 50,1,100),$this->integer($q['offset'] ?? 0,0,1000000)];}
     private function publicFilter(string $alias='p'): string {return "$alias.BUSCA = 'S' AND COALESCE($alias.NIVEL,1) <= ".(int)$this->config['public_max_level']." AND $alias.IDENT NOT LIKE 'page@%'";}

@@ -16,12 +16,25 @@ $feature=new Features($db,$session,$config,$send);$app=new Application(fn()=>new
 function request(string $path,string $method='GET',array $body=[],?string $csrf=null,array $query=[]): MDAWiki\Response { global $app,$session;return $app->handle($method,$path,$query,'https://site.mda.wiki.br',$body,$csrf ?? $session->data['csrf'],'127.0.0.1'); }
 $db->run("INSERT INTO USUARIOS (ID,EMAIL,NOME,SENHA,APELIDO,ATIVO,NIVEL) VALUES (1,?,?,?,?,'S',5)",['admin@example.test','Administrador',md5('old-password'),'Admin']);
 verify(request('/v1/auth/session')->body['data']['user']===null,'Anonymous session exposes no user');
+verify(request('/v1/ai/page-suggestion','POST')->status===401,'Anonymous session cannot request AI suggestions');
 verify(request('/v1/auth/login','POST',['email'=>'admin@example.test','password'=>'old-password'],'bad')->status===403,'CSRF required on login');
 verify($app->handle('POST','/v1/auth/login',[],'',[])->status===403,'Writes without Origin rejected');
 verify(request('/v1/auth/login','POST',['email'=>'admin@example.test','password'=>'wrong'])->status===401,'Invalid credentials rejected');
 $oldCsrf=$session->data['csrf'];$login=request('/v1/auth/login','POST',['email'=>'admin@example.test','password'=>'old-password']);
 verify($login->status===200 && (int)$login->body['data']['user']['NIVEL']===5,'Existing MD5 account can sign in');
 verify($oldCsrf!==$session->data['csrf'],'Rotate CSRF after login');
+$disabledAiConfig = ['ai' => ['enabled' => false, 'admin_user_id' => 1]] + $config;
+$disabledAi = new Features($db, $session, $disabledAiConfig, $send);
+verify($disabledAi->handle('POST', '/v1/ai/page-suggestion', [], [], $session->data['csrf'], '127.0.0.1')->status===503,
+    'The authorized account cannot call the provider when AI is disabled');
+verify($disabledAi->handle('GET', '/v1/pages/Teste/editor', [], [], '', '127.0.0.1')->body['data']['ai_available']===false,
+    'The editor hides AI while it is disabled');
+$otherAdminConfig = ['ai' => ['enabled' => true, 'admin_user_id' => 2]] + $config;
+$otherAdmin = new Features($db, $session, $otherAdminConfig, $send);
+verify($otherAdmin->handle('POST', '/v1/ai/page-suggestion', [], [], $session->data['csrf'], '127.0.0.1')->status===403,
+    'An admin account other than the configured ID cannot request AI suggestions');
+verify($disabledAi->handle('POST', '/v1/ai/page-suggestion', [], [], 'bad', '127.0.0.1')->body['error']['code']==='csrf_failed',
+    'AI requests use the editor CSRF protection');
 verify(request('/v1/profile','PUT',['NOME'=>'Forbidden'],$oldCsrf)->status===403,'Old CSRF cannot be reused after login');
 $saved=$db->one('SELECT SENHA FROM USUARIOS WHERE ID=1')['SENHA'];verify(strlen($saved)===32 && str_starts_with($saved,'p2$'),'Upgrade MD5 within unchanged column');
 verify(!str_contains(json_encode($login->body),'SENHA') && !str_contains(json_encode($login->body),$saved),'No credential hashes in API');

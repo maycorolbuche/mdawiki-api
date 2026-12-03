@@ -113,3 +113,22 @@ A troca de driver não copia arquivos. Antes de alternar, copie a mídia
 necessária para o novo destino, mantendo as mesmas chaves.
 
 Aplique [a migration 002](migrations/002_drop_pages_legacy_identifier.sql) após a 001 em instalações novas, ou uma vez na base existente antes de publicar a versão correspondente da API. Em produção, pause o tráfego da API durante a troca, pois a versão anterior depende da coluna removida.
+
+## Sugestões com IA no editor
+
+1. Crie um projeto na [plataforma da OpenAI](https://platform.openai.com/), configure o faturamento da API e gere uma chave de API do projeto.
+2. Identifique o ID da conta `admin` em **Administração → Usuários** ou no banco normalizado (`users.id`). A conta precisa ter o papel `admin`.
+3. Habilite a extensão cURL no PHP e configure no servidor da API, no `.env` fora de `public/` ou nas variáveis do processo PHP:
+
+   ```dotenv
+   AI_ENABLED=true
+   AI_ADMIN_USER_ID=
+   OPENAI_API_KEY=
+   OPENAI_MODEL=gpt-5-mini
+   ```
+
+   Preencha `AI_ADMIN_USER_ID` com o ID da conta e `OPENAI_API_KEY` com a chave do projeto. O servidor precisa conseguir acessar `https://api.openai.com` por HTTPS. Caso use outro modelo, escolha um compatível com a Responses API e com busca na web.
+
+4. Depois de publicar a API e o frontend, entre com a conta configurada, abra um artigo em Markdown para editar e clique em **Sugerir com IA**. Digite a instrução e marque **Pesquisar fontes na web** quando precisar consultar informações atuais. Revise a comparação, aplique a proposta ao editor e salve a página quando estiver pronta.
+
+Para desativar, defina `AI_ENABLED=false` no servidor da API. A próxima abertura do editor oculta o botão e a rota recusa novos pedidos. A cobrança depende do modelo, dos tokens e das buscas. Consulte os [preços da API](https://openai.com/api/pricing/).

@@ -29,6 +29,12 @@ if (is_file($envFile)) {
 
 date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'America/Sao_Paulo');
 return [
+    'ai' => [
+        'enabled' => filter_var(getenv('AI_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN),
+        'admin_user_id' => filter_var(getenv('AI_ADMIN_USER_ID'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]),
+        'api_key' => trim(getenv('OPENAI_API_KEY') ?: ''),
+        'model' => trim(getenv('OPENAI_MODEL') ?: 'gpt-5-mini'),
+    ],
     'app_key' => getenv('APP_KEY') ?: '',
     'storage_dir' => getenv('STORAGE_DIR') ?: dirname(__DIR__).'/var',
     'media_driver' => getenv('MEDIA_STORAGE_DRIVER') ?: 'local',
