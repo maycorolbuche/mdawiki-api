@@ -341,7 +341,7 @@ final class MarkdownRenderer
         foreach (['width', 'height'] as $dimension) {
             if (preg_match('/^[1-9]\d{0,3}$/D', $attributes[$dimension] ?? '')) $image->setAttribute($dimension, $attributes[$dimension]);
         }
-        //if (!isset($attributes['width'])) $image->setAttribute('style', 'max-width:150px');
+        if (!isset($attributes['width'])) $image->setAttribute('style', 'max-width:150px');
         $parent = $image->parentNode;
         $parent->replaceChild($figure, $image);
         $link = $attributes['link'] ?? '/i/' . rawurlencode($file['slug'] ?? $name);
