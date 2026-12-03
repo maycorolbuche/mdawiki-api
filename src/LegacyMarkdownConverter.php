@@ -135,7 +135,7 @@ final class LegacyMarkdownConverter
                 if ($isPlain && $plain) $result[array_key_last($result)] .= '\\';
                 $plain = $isPlain;
                 if ($isPlain) {
-                    $line = preg_replace('/(?<![\x27\\\\])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\x27)/u', '\\\\*$1\\\\*', ltrim($line, " \t"));
+                    $line = preg_replace('/(?<![\x27*\\\\])\*([^\s*\x27\n](?:[^*\n]*?[^\s*\n])?)\*(?!\x27)/u', '\\\\*$1\\\\*', ltrim($line, " \t"));
                 }
                 $result[] = $this->inline($line);
                 continue;
@@ -355,7 +355,7 @@ final class LegacyMarkdownConverter
                     $cell = preg_replace('/ {2,}\n/', ' {quebra} ', $cell);
                 }
                 // A GFM table row must occupy one source line.
-                $cell = preg_replace('/\n\h*[#@%*]+\h*(?=\S)/', ' {quebra} ', "\n" . $cell);
+                $cell = preg_replace('/\n\h*[#@%*]++\h*(?=[^\s#@%*.,;:])/', ' {quebra} ', "\n" . $cell);
                 $cell = preg_replace('/^\h*\{quebra\}\h*/', '', $cell);
                 $cell = $this->inline(preg_replace('/\h*\n\h*/', ' ', trim($cell)));
                 $cell = strtr($cell, $tokens);
