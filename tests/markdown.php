@@ -82,6 +82,9 @@ check($converted === "1. Cumprir uma opção:\n   a. Pesquisar uma cidade.\n   -
 $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<ul>\s*<li>Depois, descobrir o seguinte:\s*<ol>\s*<li>População</li>~u', $rendered['html']) === 1,
     'Os itens numerados devem ficar dentro do marcador introdutório no HTML.');
+$converted = $converter->convert(";Seção I Preparo físico\r\n:Descrição da seção.\r\n:'''Nota:''' Detalhe.");
+check($converted === "**Seção I Preparo físico**\n\nDescrição da seção.\n\n**Nota:** Detalhe.\n",
+    'Termos e descrições legadas em linhas separadas devem preservar o texto completo.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
