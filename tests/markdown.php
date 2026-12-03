@@ -155,6 +155,11 @@ $rendered = $wiki->renderMarkdown('[Texto **em negrito**]{tamanho=4}', 'Teste');
 check(str_contains($rendered['html'], '<p>Texto <strong>em negrito</strong></p>'), 'Páginas já convertidas devem exibir o conteúdo sem a marcação de tamanho.');
 check($converter::withoutMarkdownTextSize('[Veja [Alvo](/Alvo)]{tamanho=4}') === 'Veja [Alvo](/Alvo)',
     'A remoção do tamanho deve preservar links na área formatada.');
+$converted = $converter->convert("''Pouco= '''*''' | Médio= '''**''' | Muito= '''***'''''\n\n{|\n|!!-\n|Peso\n|Material\n|!!-\n|***\n|***,\n|}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['text'], 'Pouco= * | Médio= ** | Muito= ***')
+    && str_contains($rendered['html'], '<td>***</td>') && str_contains($rendered['html'], '<td>***,</td>'),
+    'As estrelas de classificação devem ser preservadas na legenda e nas células.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
