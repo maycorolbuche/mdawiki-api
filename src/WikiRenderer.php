@@ -65,7 +65,7 @@ final class WikiRenderer
             if (($row['source_format'] ?? 'wiki') === 'markdown') {
                 $token = 'mdawikiinclude' . bin2hex(random_bytes(12));
                 $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
-                $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true), $row['slug'], $templates, $stack);
+                $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true, includeSubsections: false), $row['slug'], $templates, $stack);
                 return $token;
             }
             if ($section==='!') $text=explode('==',$text,2)[0];

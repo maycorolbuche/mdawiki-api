@@ -285,7 +285,7 @@ final class LegacyMarkdownConverter
     private function include(string $value): string
     {
         if (str_ends_with($value, '#!')) return '::incluir[' . $this->destination(substr($value, 0, -2)) . ']{parte=introducao}';
-        return '::incluir[' . $this->destination($value) . ']';
+        return '::incluir[' . $this->destination($value) . ']' . (str_contains($value, '#') ? '{subsecoes=nao}' : '');
     }
 
     private function video(string $url): string
