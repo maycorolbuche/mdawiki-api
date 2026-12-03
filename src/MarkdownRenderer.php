@@ -51,14 +51,14 @@ final class MarkdownRenderer
                     $alphabeticalItemIndent = null;
                 }
             }
-            if (preg_match('/^( *)([a-z]+|[IVXLCDM]+)\.([ \t]+)(\S.*)$/D', $line, $m)) {
+            if (preg_match('/^( *)([a-z]+|[IVXLCDM]+)\.(?:[ \t]+(\S.*))?[ \t]*$/D', $line, $m)) {
                 $roman = ctype_upper($m[2]);
                 $start = $roman ? self::roman($m[2]) : self::alphabeticalPosition($m[2]);
                 if ($start > 0) {
                     $alphabeticalItemIndent = !$roman && $m[1] !== '' ? strlen($m[1]) + strlen($m[2]) + 2 : null;
                     $marker = '1' . str_repeat('0', $roman ? 0 : max(0, strlen($m[2]) - 4)) . ')';
                     $line = $m[1] . $marker . str_repeat(' ', max(1, strlen($m[2]) + 2 - strlen($marker)))
-                        . $stash($roman ? 'roman' : 'alpha', (string) $start) . $m[4];
+                        . $stash($roman ? 'roman' : 'alpha', (string) $start) . ($m[3] ?? '');
                 }
             }
             if (preg_match('/^\s*::(video|incluir)\[([^\]]+)\](?:\{([^}]+)\})?\s*$/uD', $line, $m)) {
