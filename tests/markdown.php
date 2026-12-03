@@ -41,6 +41,14 @@ check(str_contains($converted, "   a. Correr 600 metros\n      | Idade | 10 |\n 
 $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<ol type="a" start="1">\s*<li>\s*Correr 600 metros\s*<table>~u', $rendered['html']) === 1,
     'Uma tabela dentro do item deve preservar os marcadores alfabéticos no HTML.');
+$converted = $converter->convert("#Basquete\n#[[@=26]]Roubar a bola\n#@Faltas coletivas\n#@*Detalhe\n#@Armadilha ou trap");
+check($converted === "1. Basquete\n   z. Roubar a bola\n   aa. Faltas coletivas\n       - Detalhe\n   ab. Armadilha ou trap\n",
+    'A sequência alfabética deve passar de z para aa e preservar o recuo da sublista.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<ol type="a" start="26">\s*<li>Roubar a bola</li>\s*<li>Faltas coletivas\s*<ul>\s*<li>Detalhe</li>~u', $rendered['html']) === 1,
+    'A lista alfabética deve manter a posição inicial e a sublista dentro de aa.');
+check(str_contains($wiki->renderMarkdown("aa. Faltas coletivas\nab. Armadilha", 'Teste')['html'], '<ol type="a" start="27">'),
+    'Uma lista pode iniciar com um marcador de mais de uma letra.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),

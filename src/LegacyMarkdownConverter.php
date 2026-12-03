@@ -92,7 +92,6 @@ final class LegacyMarkdownConverter
                 $counters = array_slice($counters, 0, $depth + 1);
                 $number = $list[3] !== '' ? (int) $list[3] : (($previous[$depth] ?? '') === $levels[$depth] ? ($counters[$depth] ?? 0) + 1 : 1);
                 if ($depth > 0 && !isset($counters[$depth - 1])) throw new \RuntimeException('Sublista sem item pai.');
-                if ($levels[$depth] === '@' && $number > 26) throw new \RuntimeException('Lista alfabética com mais de 26 posições.');
                 $indent = '';
                 for ($i = 0; $i < $depth; $i++) $indent .= str_repeat(' ', strlen(self::marker($levels[$i], $counters[$i])) + 1);
                 $counters[$depth] = $number;
@@ -178,10 +177,22 @@ final class LegacyMarkdownConverter
     {
         return match ($style) {
             '*' => '-',
-            '@' => chr(96 + $number) . '.',
+            '@' => self::alphabetical($number) . '.',
             '%' => self::roman($number) . '.',
             default => $number . '.',
         };
+    }
+
+    private static function alphabetical(int $number): string
+    {
+        if ($number < 1) throw new \RuntimeException('Posição alfabética inválida.');
+        $label = '';
+        while ($number > 0) {
+            $number--;
+            $label = chr(ord('a') + $number % 26) . $label;
+            $number = intdiv($number, 26);
+        }
+        return $label;
     }
 
     private static function roman(int $number): string

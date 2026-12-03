@@ -44,19 +44,19 @@ final class MarkdownRenderer
         $source = MarkdownSyntax::lines($source, static function (string $line) use ($stash, &$alphabeticalItemIndent): string {
             if ($alphabeticalItemIndent !== null && trim($line) !== '') {
                 $indent = strspn($line, ' ');
-                if ($indent === $alphabeticalItemIndent + 2 && preg_match('/^ *[-+*][ \t]+\S/', $line)) {
+                if ($indent === $alphabeticalItemIndent - 1 && preg_match('/^ *[-+*][ \t]+\S/', $line)) {
                     // Accept a bullet aligned under the space after the alphabetical marker.
                     $line = ' ' . $line;
-                } elseif ($indent <= $alphabeticalItemIndent) {
+                } elseif ($indent < $alphabeticalItemIndent) {
                     $alphabeticalItemIndent = null;
                 }
             }
-            if (preg_match('/^( *)([a-z]|[IVXLCDM]+)\.([ \t]+)(\S.*)$/D', $line, $m)) {
+            if (preg_match('/^( *)([a-z]+|[IVXLCDM]+)\.([ \t]+)(\S.*)$/D', $line, $m)) {
                 $roman = ctype_upper($m[2]);
-                $start = $roman ? self::roman($m[2]) : ord($m[2]) - 96;
+                $start = $roman ? self::roman($m[2]) : self::alphabeticalPosition($m[2]);
                 if ($start > 0) {
-                    $alphabeticalItemIndent = !$roman && $m[1] !== '' ? strlen($m[1]) : null;
-                    $marker = '1)';
+                    $alphabeticalItemIndent = !$roman && $m[1] !== '' ? strlen($m[1]) + strlen($m[2]) + 2 : null;
+                    $marker = '1' . str_repeat('0', $roman ? 0 : max(0, strlen($m[2]) - 4)) . ')';
                     return $m[1] . $marker . str_repeat(' ', max(1, strlen($m[2]) + 2 - strlen($marker)))
                         . $stash($roman ? 'roman' : 'alpha', (string) $start) . $m[4];
                 }
@@ -185,6 +185,17 @@ final class MarkdownRenderer
         // The wiki renderer emits blank lines after its cards. Markdown controls the body spacing.
         $cardHtml = preg_replace('~(?:\s|&nbsp;|<br\s*/?>)+\z~i', '', $cards['html'] ?? '');
         return $meta + ['html' => $cardHtml . $html, 'text' => trim(preg_replace('/' . $prefix . '\d+x/', '', $text))];
+    }
+
+    private static function alphabeticalPosition(string $label): int
+    {
+        $position = 0;
+        foreach (str_split($label) as $letter) {
+            $digit = ord($letter) - ord('a') + 1;
+            if ($position > intdiv(PHP_INT_MAX - $digit, 26)) return 0;
+            $position = $position * 26 + $digit;
+        }
+        return $position;
     }
 
     private static function roman(string $marker): int
