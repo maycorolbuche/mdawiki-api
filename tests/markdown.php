@@ -92,6 +92,13 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<ol type="a" start="1">\s*<li>\s*<ul>\s*<li>Primeira opção</li>~u', $rendered['html']) === 1
     && !preg_match('/\b[ac]\./', $rendered['text']),
     'Itens alfabéticos vazios devem agrupar suas sublistas sem indexar os marcadores.');
+$converted = $converter->convert("==Meu Deus==\n#Seu plano\n#@Criar um mural:\n#@*\n#@**A Criação\n#@*Ou outras histórias.");
+check(str_contains($converted, "      - <!-- -->\n        - A Criação"),
+    'O marcador vazio deve ser distinguido de um título Setext.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(array_column($rendered['headings'], 'id') === ['meu_deus']
+    && preg_match('~<li>Criar um mural:\s*<ul>\s*<li>\s*<ul>\s*<li>A Criação</li>~u', $rendered['html']) === 1,
+    'A lista deve permanecer aninhada sem criar um tópico extra.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
