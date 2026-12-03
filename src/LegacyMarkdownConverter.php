@@ -136,6 +136,12 @@ final class LegacyMarkdownConverter
             $plain = false;
         }
         $output = implode("\n", $result);
+        // A wiki emphasis span can continue across the hard breaks of a paragraph.
+        $output = preg_replace_callback('/(?<!\x27)(\x27{2,3})(?!\x27|\s)([^\n]*\x5c\n(?:[^\n]*\x5c\n)*[^\n]*?\S)\1(?!\x27)/u',
+            static function (array $m): string {
+                $marker = str_repeat('*', strlen($m[1]) - 1);
+                return $marker . $m[2] . $marker;
+            }, $output);
         if (preg_match('/\{\{[^}\r\n]{0,80}|\[\[[^\]\r\n]{0,80}|\{\||\[\/?codigo\]/iu', $output, $m)) {
             throw new \RuntimeException('Marcação wiki sem conversão: ' . $m[0]);
         }
