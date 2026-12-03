@@ -133,6 +133,12 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<p><em>Primeira linha<br>\s*Fim da primeira estrofe\.</em></p>\s*<p><em>Segunda estrofe<br>\s*Última linha\.</em></p>~u', $rendered['html']) === 1
     && !str_contains($rendered['text'], "''"),
     'A ênfase wiki que abrange duas estrofes deve ser reaberta no segundo parágrafo.');
+$converted = $converter->convert("{|\n|!!-\n|{{Centro}}'''Parte I'''{{/Centro}}\n|!!-\n|Primeiro verso  \nSegundo verso.\n\nOutra estrofe.\n|}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], '<th><span class="d-block text-center"><strong>Parte I</strong></span></th>')
+    && str_contains($rendered['html'], 'Primeiro verso <br> Segundo verso. <br><br> Outra estrofe.')
+    && !str_contains($rendered['text'], 'alinhamento'),
+    'O cabeçalho deve manter o alinhamento e a célula deve preservar as quebras dos versos.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
