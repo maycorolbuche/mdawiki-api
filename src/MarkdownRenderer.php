@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace MDAWiki;
@@ -14,8 +15,12 @@ final class MarkdownRenderer
 
     public function __construct(private Database $db, private array $config, private WikiRenderer $wiki)
     {
-        $this->article = new NormalizedArticleHtml($db, (int) $config['public_max_level'],
-            $config['media_public_url'], $config['frontend_url']);
+        $this->article = new NormalizedArticleHtml(
+            $db,
+            (int) $config['public_max_level'],
+            $config['media_public_url'],
+            $config['frontend_url']
+        );
     }
 
     public function render(string $source, string $slug, array $templates = [], array $stack = []): array
@@ -69,21 +74,38 @@ final class MarkdownRenderer
             }
             if (preg_match('/^\s*<!--.*-->\s*$/D', $line)) return '';
             if (preg_match('/^\h*\|/', $line)) {
-                $line = preg_replace_callback('/(?<=\|)\h*::video\[([^\]|\n]+)\](?:\{([^}|\n]+)\})?\h*(?=\||$)/',
-                    static fn (array $m): string => ' ' . $stash('video', $m[1] . "\n" . ($m[2] ?? '')) . ' ', $line);
+                $line = preg_replace_callback(
+                    '/(?<=\|)\h*::video\[([^\]|\n]+)\](?:\{([^}|\n]+)\})?\h*(?=\||$)/',
+                    static fn(array $m): string => ' ' . $stash('video', $m[1] . "\n" . ($m[2] ?? '')) . ' ',
+                    $line
+                );
             }
             // Protect wiki attributes from Markdown emphasis without rewriting code spans.
-            return preg_replace_callback('/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado)\}/u',
-                static fn (array $m): string => $m[0][0] === '`' ? $m[0]
-                    : $stash('attribute', substr($m[0], 1, -1)), $line);
+            return preg_replace_callback(
+                '/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado)\}/u',
+                static fn(array $m): string => $m[0][0] === '`' ? $m[0]
+                    : $stash('attribute', substr($m[0], 1, -1)),
+                $line
+            );
         });
         $body = (string) $converter->convert($source);
         $doc = new DOMDocument();
         $doc->loadHTML('<?xml encoding="UTF-8"><div id="markdown-root">' . $body . '</div>', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
         $root = $doc->getElementById('markdown-root');
         $xpath = new DOMXPath($doc);
-        $meta = ['markdown'=>true, 'categories'=>[], 'links'=>[], 'external_links'=>[], 'includes'=>[], 'templates'=>[],
-            'images'=>[], 'image_refs'=>[], 'videos'=>[], 'headings'=>[], 'redirect'=>null];
+        $meta = [
+            'markdown' => true,
+            'categories' => [],
+            'links' => [],
+            'external_links' => [],
+            'includes' => [],
+            'templates' => [],
+            'images' => [],
+            'image_refs' => [],
+            'videos' => [],
+            'headings' => [],
+            'redirect' => null
+        ];
         $chunks = [];
         foreach (iterator_to_array($xpath->query('.//li/descendant::text()[normalize-space()][1]', $root)) as $text) {
             if (!preg_match('/^' . $prefix . '\d+x/', $text->data, $m)) continue;
@@ -102,7 +124,7 @@ final class MarkdownRenderer
             $title = $heading->textContent;
             $anchor = Database::id($title);
             $heading->setAttribute('id', $anchor);
-            $meta['headings'][] = ['title'=>$title, 'id'=>$anchor, 'level'=>(int) $heading->tagName[1]];
+            $meta['headings'][] = ['title' => $title, 'id' => $anchor, 'level' => (int) $heading->tagName[1]];
         }
         $blocks = [];
         foreach ($xpath->query('.//p|.//a[img]', $root) as $node) {
@@ -149,7 +171,7 @@ final class MarkdownRenderer
             if ($kind === 'video') {
                 if (($video = MarkdownSyntax::video($target)) === null) throw new HttpError(422, 'invalid_video', 'Vídeo não reconhecido.');
                 $meta['videos'][] = $target;
-                $dimensions = ['width'=>560, 'height'=>315];
+                $dimensions = ['width' => 560, 'height' => 315];
                 foreach (preg_split('/\s+/', $options, -1, PREG_SPLIT_NO_EMPTY) as $option) {
                     if (!preg_match('/^(width|height)=([1-9]\d{0,3})$/D', $option, $dimension)) {
                         throw new HttpError(422, 'invalid_video', 'Dimensão de vídeo inválida.');
@@ -169,7 +191,9 @@ final class MarkdownRenderer
                     'galeria' => ['div', 'imagens wiki-gallery', ''],
                     'veja-tambem' => ['aside', 'wiki-related', ''],
                     'alinhamento' => ['div', '', 'text-align:' . match ($target) {
-                        'lado=direita' => 'right', 'lado=centro' => 'center', default => 'left',
+                        'lado=direita' => 'right',
+                        'lado=centro' => 'center',
+                        default => 'left',
                     }],
                     'cor' => ['div', '', preg_match('/^valor=(#[0-9a-f]{3,8}|[a-z]{1,20})$/iD', $target, $color)
                         ? 'color:' . $color[1] : ''],
@@ -184,7 +208,7 @@ final class MarkdownRenderer
         if ($blocks !== []) throw new HttpError(422, 'invalid_block', 'Há um bloco Markdown sem fechamento.');
         $html = '';
         foreach ($root->childNodes as $node) $html .= $doc->saveHTML($node);
-        $html = preg_replace_callback('/<!--(' . $prefix . '\d+x)-->/', static fn (array $m): string => $chunks[$m[1]], $html);
+        $html = preg_replace_callback('/<!--(' . $prefix . '\d+x)-->/', static fn(array $m): string => $chunks[$m[1]], $html);
         $html = $this->inlineAttributes($html, $operations, $prefix);
         $html = preg_replace_callback('/' . $prefix . '\d+x/', static function (array $match) use ($operations): string {
             [$kind, $value] = $operations[$match[0]];
@@ -211,7 +235,7 @@ final class MarkdownRenderer
     private static function roman(string $marker): int
     {
         if (!preg_match('/^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/D', $marker)) return 0;
-        $values = ['I'=>1, 'V'=>5, 'X'=>10, 'L'=>50, 'C'=>100, 'D'=>500, 'M'=>1000];
+        $values = ['I' => 1, 'V' => 5, 'X' => 10, 'L' => 50, 'C' => 100, 'D' => 500, 'M' => 1000];
         $total = 0;
         $previous = 0;
         foreach (str_split(strrev($marker)) as $letter) {
@@ -257,10 +281,13 @@ final class MarkdownRenderer
         $href = $link->getAttribute('href');
         $parts = parse_url($href);
         if ($parts === false) return;
-        if (isset($parts['host']) && !in_array(strtolower($parts['host']),
-            ['mda.wiki.br', 'www.mda.wiki.br', strtolower((string) parse_url($this->config['frontend_url'], PHP_URL_HOST))], true)) {
+        if (isset($parts['host']) && !in_array(
+            strtolower($parts['host']),
+            ['mda.wiki.br', 'www.mda.wiki.br', strtolower((string) parse_url($this->config['frontend_url'], PHP_URL_HOST))],
+            true
+        )) {
             if (in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)) {
-                $meta['external_links'][] = ['url'=>$href, 'title'=>$link->textContent];
+                $meta['external_links'][] = ['url' => $href, 'title' => $link->textContent];
             }
             return;
         }
@@ -277,7 +304,7 @@ final class MarkdownRenderer
         }
         $page = NormalizedPageRepository::lookup($this->db, $canonical);
         $name = $page['slug'] ?? $canonical;
-        $meta['links'][] = ['id'=>$identifier, 'slug'=>$name, 'title'=>$link->textContent, 'hash'=>$fragment];
+        $meta['links'][] = ['id' => $identifier, 'slug' => $name, 'title' => $link->textContent, 'hash' => $fragment];
         $link->setAttribute('href', ($path === '' ? '' : $this->config['frontend_url'] . '/' . rawurlencode($name))
             . ($fragment === '' ? '' : '#' . rawurlencode(Database::id($fragment))));
     }
@@ -292,7 +319,7 @@ final class MarkdownRenderer
         $name = rawurldecode($match[1]);
         $file = $this->article->image($name);
         $url = rtrim($this->config['media_public_url'], '/') . '/' . ($file['storage_key'] ?? Media::MISSING_IMAGE);
-        $meta['image_refs'][] = ['name'=>$name, 'url'=>$url, 'image_id'=>$file['image_id'] ?? null, 'template'=>'N'];
+        $meta['image_refs'][] = ['name' => $name, 'url' => $url, 'image_id' => $file['image_id'] ?? null, 'template' => 'N'];
         $meta['templates'][] = 'Imagem:' . $name;
         $image->setAttribute('src', $url);
         $attributes = [];
@@ -314,7 +341,7 @@ final class MarkdownRenderer
         foreach (['width', 'height'] as $dimension) {
             if (preg_match('/^[1-9]\d{0,3}$/D', $attributes[$dimension] ?? '')) $image->setAttribute($dimension, $attributes[$dimension]);
         }
-        if (!isset($attributes['width'])) $image->setAttribute('style', 'max-width:150px');
+        //if (!isset($attributes['width'])) $image->setAttribute('style', 'max-width:150px');
         $parent = $image->parentNode;
         $parent->replaceChild($figure, $image);
         $link = $attributes['link'] ?? '/i/' . rawurlencode($file['slug'] ?? $name);
@@ -330,8 +357,10 @@ final class MarkdownRenderer
             $caption = $doc->createElement('span');
             $caption->setAttribute('class', 'wiki-image-caption');
             $captionDoc = new DOMDocument();
-            $captionDoc->loadHTML('<?xml encoding="UTF-8"><div id="caption-root">' . $converter->convert($attributes['caption']) . '</div>',
-                LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            $captionDoc->loadHTML(
+                '<?xml encoding="UTF-8"><div id="caption-root">' . $converter->convert($attributes['caption']) . '</div>',
+                LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
+            );
             $paragraph = $captionDoc->getElementById('caption-root')->firstElementChild;
             if ($paragraph?->tagName === 'p') {
                 foreach ($paragraph->childNodes as $child) $caption->appendChild($doc->importNode($child, true));
@@ -351,7 +380,7 @@ final class MarkdownRenderer
                 $key === 'sub' || $key === 'sup' => '<' . $key . '>' . $m[1] . '</' . $key . '>',
                 $key === 'sublinhado' => '<u>' . $m[1] . '</u>',
                 $key === 'cor' && preg_match('/^(?:#[0-9a-f]{3,8}|[a-z]{1,20})$/iD', $value) => '<span style="color:' . $value . '">' . $m[1] . '</span>',
-                $key === 'tamanho' && preg_match('/^[1-7]$/D', $value) => '<span style="font-size:' . [1=>10, 12, 16, 18, 24, 32, 48][(int) $value] . 'px">' . $m[1] . '</span>',
+                $key === 'tamanho' && preg_match('/^[1-7]$/D', $value) => '<span style="font-size:' . [1 => 10, 12, 16, 18, 24, 32, 48][(int) $value] . 'px">' . $m[1] . '</span>',
                 default => $m[0],
             };
             return $plain && $rendered !== $m[0] ? $m[1] : $rendered;
