@@ -226,6 +226,9 @@ final class LegacyMarkdownConverter
 
     private function inline(string $value): string
     {
+        // GFM autolinks treat an encoded ampersand as part of the URL.
+        $value = preg_replace_callback('~https?://[^\s<>\[\]"\x27]+~iu',
+            static fn (array $url): string => str_ireplace('&amp;', '&', $url[0]), $value);
         $value = preg_replace_callback('/\[\[([^\[\]]+)\]\]/u', function (array $m): string {
             [$target, $label] = array_pad(explode('|', $m[1], 2), 2, '');
             return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target) . '](' . $this->destination($target) . ')';
