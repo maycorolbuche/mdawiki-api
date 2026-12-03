@@ -129,4 +129,11 @@ check($spacing === "## Divisões\n\n::incluir[/Divisões]{parte=introducao}\n:::
     'A conversão deve compactar o espaçamento externo e interno do alinhamento.');
 $codeSpacing = $converter->convert("[codigo]linha 1\n\n\nlinha 2[/codigo]");
 check(str_contains($codeSpacing, "linha 1\n\n\nlinha 2"), 'As linhas vazias de um bloco de código devem ser preservadas.');
+$counselor = $converter->convert("* Ter os certificados:''' Curso de Diretoria ''' e '' outros cursos ''.");
+check(str_contains($counselor, 'certificados: **Curso de Diretoria**  e  *outros cursos* .'),
+    'A conversão deve preservar os espaços fora dos delimitadores de formatação.');
+$counselorHtml = $wiki->renderMarkdown($counselor, 'Conselheiro');
+check(str_contains($counselorHtml['html'], '<strong>Curso de Diretoria</strong>')
+    && str_contains($counselorHtml['html'], '<em>outros cursos</em>'),
+    'A formatação legada com espaços precisa ser interpretada como negrito e itálico.');
 echo "Markdown OK\n";

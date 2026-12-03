@@ -176,8 +176,8 @@ final class LegacyMarkdownConverter
             [$target, $label] = array_pad(explode('|', $m[1], 2), 2, '');
             return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target) . '](' . $this->destination($target) . ')';
         }, $value);
-        $value = preg_replace("/'''(.+?)'''/u", '**$1**', $value);
-        $value = preg_replace("/''(.+?)''/u", '*$1*', $value);
+        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''/u", '$1**$2**$3', $value);
+        $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
         $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
         $value = preg_replace('/\{\{Cor:([^{}]+)\}\}(.+?)\{\{\/Cor\}\}/iu', '[$2]{cor=$1}', $value);
