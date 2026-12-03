@@ -136,4 +136,13 @@ $counselorHtml = $wiki->renderMarkdown($counselor, 'Conselheiro');
 check(str_contains($counselorHtml['html'], '<strong>Curso de Diretoria</strong>')
     && str_contains($counselorHtml['html'], '<em>outros cursos</em>'),
     'A formatação legada com espaços precisa ser interpretada como negrito e itálico.');
+$referenceSource = "Introdução.\n{{Mais Links:\n|Texto=Talvez você esteja procurando\n|Links=[[Artes_Manuais|Artes Manuais]]\n}}\n"
+    . "{{Referencias:\nTexto=Divisão Sul Americana da IASD\n|Link=http://www.adventistas.org/pt\n"
+    . "|Texto=História da IASD\n|Link=http://www.adventistas.org/pt/institucional/os-adventistas/historia-na-america-do-sul/\n}}";
+$references = $converter->convert($referenceSource);
+check($references === "Introdução.\n\n## Referências\n- [Divisão Sul Americana da IASD](http://www.adventistas.org/pt)\n"
+    . "- [História da IASD](http://www.adventistas.org/pt/institucional/os-adventistas/historia-na-america-do-sul/)\n",
+    'A conversão deve descartar Mais Links e gerar referências com as URLs completas.');
+check(trim(\MDAWiki\LegacyMarkdownConverter::withoutEditorialTemplates($referenceSource)) === 'Introdução.',
+    'A comparação da migração deve isolar o corpo comum do artigo.');
 echo "Markdown OK\n";
