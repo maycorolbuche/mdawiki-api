@@ -722,18 +722,23 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
-$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id, created_at)
-    VALUES ('foto-previa', 'Foto-Previa', 'Foto Prévia', '{}', 1, '2020-01-01')");
-foreach (['foto-previa' => 'Foto-Previa', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
-    $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
-        'source' => 'Prévia da biografia',
-        'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
-    ], $csrf);
-    check($imagePreview->status === 200
-        && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
-        && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
-        'A prévia deve usar a rota de imagens para ' . $photo . ' (' . $expectedSlug . '): '
-            . json_encode($imagePreview->body, JSON_UNESCAPED_SLASHES));
+$db->exec("INSERT INTO images (identifier, slug, title, meta, file_id, access_level_id, created_at)
+    VALUES ('modelo-estruturado', 'Modelo-Estruturado', 'Modelo Estruturado', '{}', 1, 1, '2020-01-01')");
+foreach (['wiki', 'markdown'] as $format) {
+    foreach ([$templatePage => true, '/v1/pages/Pessoa-Sem-Foto' => false] as $address => $hasPhoto) {
+        $payload = [
+            'source' => 'Prévia da biografia',
+            'templates' => [['template' => 'person', 'meta' => ['photo' => 'Sample']]],
+        ];
+        if ($format === 'markdown') $payload['format'] = $format;
+        $imagePreview = $auth->handle('POST', $address . '/preview', [], $origin, $payload, $csrf);
+        $html = $imagePreview->body['data']['html'] ?? '';
+        check($imagePreview->status === 200
+            && str_contains($html, $hasPhoto ? '/i/Modelo-Estruturado' : 'img_nao_encontrada.svg')
+            && str_contains($html, 'width:100%;max-width:100%;height:auto')
+            && !str_contains($html, '/i/Sample'),
+            'A prévia deve usar uma foto com o nome da página ou exibir a imagem padrão (' . $format . ').');
+    }
 }
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
