@@ -28,7 +28,9 @@ final class MarkdownMigration
         if ($target) {
             $filter .= ' AND id = ' . (int) $target['id'];
         } else {
-            $filter .= $rollback ? " AND source_format = 'markdown'" : " AND source_format = 'wiki'";
+            $filter .= $rollback ? " AND source_format = 'markdown'" : " AND (source_format = 'wiki'
+                OR (source_format = 'markdown' AND (source LIKE '%{cor=%' OR source LIKE '%:::cor%'
+                    OR source LIKE '%{{Cor:%' OR source LIKE '%{{/Cor}}%')))";
         }
         while ($batch = $this->db->rows("SELECT id, slug, source, source_format FROM pages WHERE id > ? AND $filter ORDER BY id LIMIT 100", [$after])) {
             foreach ($batch as $row) {
@@ -50,10 +52,21 @@ final class MarkdownMigration
     {
         $pageId = (int) $row['id'];
         if ($row['source_format'] !== 'wiki') {
-            $result = ['status'=>'already_markdown'];
+            $source = $row['source'] ?? '';
+            $markdown = LegacyMarkdownConverter::withoutMarkdownColors($source);
+            $changed = $markdown !== $source;
+            $result = ['status'=>$changed ? ($apply ? 'updated_markdown' : 'ready') : 'already_markdown'];
+            if ($changed && $showSource) $result['markdown'] = $markdown;
             if ($apply) {
-                $result['revisions_converted'] = $this->transaction($row,
-                    fn (): int => MarkdownRevisionMigration::forPage($this->db, $pageId));
+                $result['revisions_converted'] = $this->transaction($row, function () use ($pageId, $row, $source, $markdown, $changed): int {
+                    if ($changed) {
+                        $this->db->run('UPDATE pages SET source = ? WHERE id = ?', [$markdown, $pageId]);
+                        $this->db->run('UPDATE page_markdown_backups SET markdown_hash = ? WHERE page_id = ? AND markdown_hash = ?',
+                            [hash('sha256', $markdown), $pageId, hash('sha256', $source)]);
+                        $this->pages->rebuildCache($row['slug']);
+                    }
+                    return MarkdownRevisionMigration::forPage($this->db, $pageId);
+                });
             }
             return $result;
         }
