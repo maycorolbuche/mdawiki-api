@@ -74,12 +74,12 @@ final class LegacyMarkdownConverter
         $itemIndent = '';
         foreach (explode("\n", $source) as $line) {
             if (isset($tables[$line])) {
-                if ($result !== [] && end($result) !== '') $result[] = '';
+                if ($previous === '' && $result !== [] && end($result) !== '') $result[] = '';
                 if ($previous !== '') {
                     $tokens[$line] = str_replace("\n", "\n" . $itemIndent, $tokens[$line]);
                 }
                 $result[] = ($previous !== '' ? $itemIndent : '') . $line;
-                $result[] = '';
+                if ($previous === '') $result[] = '';
                 $plain = false;
                 continue;
             }
