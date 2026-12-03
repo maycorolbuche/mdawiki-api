@@ -122,6 +122,12 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(trim($rendered['text']) === 'https://example.com/article?id=G9A8&highlight=y#fn1'
     && $rendered['external_links'][0]['url'] === 'https://example.com/article?id=G9A8&highlight=y#fn1',
     'O separador de parâmetros de uma URL legada deve ser decodificado antes do autolink.');
+$converted = $converter->convert("{{Centro}}''Primeiro verso\nSegundo verso.''\n\n''Terceiro verso\nQuarto verso.''{{/Centro}}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<em>Primeiro verso<br>\s*Segundo verso\.</em>~u', $rendered['html']) === 1
+    && preg_match('~<em>Terceiro verso<br>\s*Quarto verso\.</em>~u', $rendered['html']) === 1
+    && !str_contains($rendered['text'], "''"),
+    'O itálico deve envolver cada estrofe e preservar a quebra entre versos.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
