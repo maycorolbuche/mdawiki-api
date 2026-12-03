@@ -212,6 +212,11 @@ final class LegacyMarkdownConverter
             [$target, $label] = array_pad(explode('|', $m[1], 2), 2, '');
             return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target) . '](' . $this->destination($target) . ')';
         }, $value);
+        // Asterisks used as note markers must not form Markdown emphasis delimiters.
+        $value = preg_replace_callback("/'''(\h*)(\*+)(\h*)'''|''(\h*)(\*+)(\h*)''/u", static function (array $m): string {
+            $offset = isset($m[4]) ? 4 : 1;
+            return $m[$offset] . str_replace('*', '\\*', $m[$offset + 1]) . $m[$offset + 2];
+        }, $value);
         $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''/u", '$1**$2**$3', $value);
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
