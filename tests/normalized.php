@@ -410,7 +410,13 @@ $missingArticle = '/v1/pages/Teste-Imagem-Ausente';
 $createdMissing = $auth->handle('PUT', $missingArticle, [], $origin,
     ['title' => 'Teste Imagem Ausente', 'source' => '{{Imagem:' . $missingName . '}}', 'base_version' => ''], $csrf);
 check($createdMissing->status === 200, 'O artigo com imagem inexistente deve salvar normalmente.');
-check($auth->handle('GET', '/v1/images/' . $missingName, [], $origin)->status === 404, 'O marcador não deve criar uma imagem no banco.');
+$pendingImage = $auth->handle('GET', '/v1/images/' . $missingName, [], $origin);
+check($pendingImage->status === 200 && $pendingImage->body['data']['url'] === null
+    && in_array('Teste-Imagem-Ausente', array_column($pendingImage->body['data']['pages'], 'slug'), true),
+    'A imagem referenciada sem arquivo deve existir e ficar vinculada ao artigo.');
+check((int) $db->query("SELECT COUNT(*) FROM images i JOIN page_images pi ON pi.image_id = i.id
+    WHERE i.slug = 'Imagem-Nunca-Cadastrada' AND i.file_id IS NULL")->fetchColumn() === 1,
+    'O vínculo deve apontar para o cadastro provisório com file_id nulo.');
 $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], '/assets/img_nao_encontrada.svg'), 'Imagem nunca cadastrada deve renderizar o marcador.');
 $db->prepare('UPDATE pages SET rendered_html = ? WHERE slug = ?')->execute([
