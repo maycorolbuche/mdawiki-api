@@ -62,6 +62,12 @@ check(str_contains($converted, "- Explicar cada cerimônia\n  1. Qual o objetivo
 $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<li>Explicar cada cerimônia\s*<ol>\s*<li>Qual o objetivo\?</li>~u', $rendered['html']) === 1,
     'As perguntas numeradas devem ser renderizadas dentro do item introdutório.');
+$converted = $converter->convert("#Atividades:\n#@Dirigir o ministério\n#*Apresentar relatório\n#[[@2]]Executar os requisitos abaixo:\n#*%Primeiro\n#***Apresentação oral\n#**Entregar esboço\n#*[[%=2]]Segundo");
+check($converted === "1. Atividades:\n   a. Dirigir o ministério\n   - Apresentar relatório\n   b. Executar os requisitos abaixo:\n      I. Primeiro\n         - Apresentação oral\n      - Entregar esboço\n      II. Segundo\n",
+    'O contador sem sinal de igual e o recuo dos pais já abertos devem ser preservados.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<ol type="a" start="2">\s*<li>Executar os requisitos abaixo:\s*<ol type="I" start="1">\s*<li>Primeiro\s*<ul>\s*<li>Apresentação oral</li>~u', $rendered['html']) === 1,
+    'A lista romana deve ficar no item b e seus marcadores no item romano correspondente.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
