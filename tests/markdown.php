@@ -97,6 +97,13 @@ $rendered = $wiki->renderMarkdown('<script>alert(1)</script>' . "\n\n[Link](java
 check(!str_contains($rendered['html'], '<script') && !str_contains($rendered['html'], 'javascript:'), 'HTML e URLs inválidos devem ser filtrados.');
 $db->pdo->exec('CREATE TABLE images (identifier TEXT, legacy_identifier TEXT, file_id INT);
     CREATE TABLE files (id INTEGER PRIMARY KEY, storage_key TEXT);');
+$converted = $converter->convert("{|\n|!!-\n|Foto\n|Vídeo\n|!!-\n|{{Imagem:Barraca|largura=300}}\n|{{Video:https://www.youtube.com/watch?v=BS91_v7CYp0|largura=330|altura=185}}\n|}\n'''Observação:'''Texto\n\n    Pequena\n    Média");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(count($rendered['image_refs']) === 1 && $rendered['videos'] === ['https://www.youtube.com/watch?v=BS91_v7CYp0']
+    && str_contains($rendered['html'], '<td><iframe width="330" height="185"')
+    && str_contains($rendered['html'], '<strong>Observação:</strong> Texto')
+    && !str_contains($rendered['html'], '<pre>'),
+    'A conversão deve preservar a mídia dentro de células e tratar o texto indentado como prosa.');
 $honor = [[
     'template' => 'pathfinder_honor',
     'meta' => ['area_code' => 'AA', 'code' => '10', 'level' => '1', 'year' => '1938',

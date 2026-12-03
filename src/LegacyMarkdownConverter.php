@@ -53,8 +53,8 @@ final class LegacyMarkdownConverter
             }, $source);
         $tables = [];
         $source = preg_replace_callback('/(?:(^\h*\{\|(.*?)\|\}\h*$)|\{\|(.*?)\|\})/msu',
-            function (array $m) use ($protect, &$tables): string {
-                $token = $protect($this->table($m[3] ?? $m[2]));
+            function (array $m) use ($protect, &$tables, &$tokens): string {
+                $token = $protect($this->table($m[3] ?? $m[2], $tokens));
                 if ($m[1] !== '') {
                     $tables[$token] = true;
                     return $token;
@@ -124,7 +124,7 @@ final class LegacyMarkdownConverter
                 $isPlain = trim($line) !== '' && !str_starts_with(ltrim($line), $prefix);
                 if ($isPlain && $plain) $result[array_key_last($result)] .= '\\';
                 $plain = $isPlain;
-                $result[] = $this->inline($line);
+                $result[] = $this->inline($isPlain ? ltrim($line, " \t") : $line);
                 continue;
             }
             $plain = false;
@@ -229,6 +229,7 @@ final class LegacyMarkdownConverter
             $offset = isset($m[4]) ? 4 : 1;
             return $m[$offset] . str_replace('*', '\\*', $m[$offset + 1]) . $m[$offset + 2];
         }, $value);
+        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''(?<=\p{P}''')(?=\p{L})/u", '$1**$2**$3 ', $value);
         $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''/u", '$1**$2**$3', $value);
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
@@ -290,7 +291,7 @@ final class LegacyMarkdownConverter
         return '::video[' . $url . ']' . ($options === [] ? '' : '{' . implode(' ', $options) . '}');
     }
 
-    private function table(string $table): string
+    private function table(string $table, array $tokens): string
     {
         if (stripos($table, 'tabela-imgs') !== false || preg_match('/^\|![^!\n]+!/m', $table)) {
             throw new \RuntimeException('Tabela de imagens ou com estilo próprio requer conferência do layout.');
@@ -311,10 +312,12 @@ final class LegacyMarkdownConverter
             throw new \RuntimeException('Tabela com número variável de colunas.');
         }
         array_splice($cells, 1, 0, [array_fill(0, $width, '---')]);
-        return implode("\n", array_map(function (array $row): string {
-            $cells = array_map(function (string $cell): string {
+        return implode("\n", array_map(function (array $row) use ($tokens): string {
+            $cells = array_map(function (string $cell) use ($tokens): string {
                 // A GFM table row must occupy one source line.
-                return str_replace(["\\\n", "\n", '|'], [' ', ' ', '\\|'], $this->inline($cell));
+                $cell = $this->inline(preg_replace('/\h*\n\h*/', ' ', $cell));
+                $cell = strtr($cell, $tokens);
+                return str_replace(["\\\n", "\n", '|'], [' ', ' ', '\\|'], $cell);
             }, $row);
             return '| ' . implode(' | ', $cells) . ' |';
         }, $cells));
