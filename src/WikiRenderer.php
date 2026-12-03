@@ -71,7 +71,7 @@ final class WikiRenderer
             if ($section==='!') $text=explode('==',$text,2)[0];
             elseif ($section!=='') { $parts=explode('=='.$section.'==',$text,2); $text=explode('==',$parts[1] ?? '',2)[0]; }
             if (isset($row['id']) && ($section === '' || $section === '!')) {
-                $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id']), $biographies) . $text;
+                $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id']), $biographies, $row['slug']) . $text;
             }
             return $this->includes($text,[...$stack,$id], $biographies, $markdown);
         },$source);
@@ -103,7 +103,7 @@ final class WikiRenderer
     public function render(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $templates = [], array $includeStack = []): array
     {
         $biographies = [];
-        $source = PageTemplates::renderSource($templates, $biographies) . $source;
+        $source = PageTemplates::renderSource($templates, $biographies, $slug) . $source;
         $rendered = $this->renderDocument($source, $slug, $rawHtml, $pageId, $biographies, $includeStack);
         $textSource = self::withoutStyles(str_replace(array_keys($biographies), '', $source));
         // Remove macros before rendering so their generated tables and included pages stay out of the index.

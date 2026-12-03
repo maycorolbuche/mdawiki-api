@@ -163,13 +163,13 @@ final class PageTemplates
     }
 
     // Use the existing honor and image renderers. Text fields are escaped before entering the wiki pipeline.
-    public static function renderSource(array $templates, array &$biographies): string
+    public static function renderSource(array $templates, array &$biographies, string $slug): string
     {
         $blocks = [];
         foreach ($templates as ['template' => $type, 'meta' => $meta]) {
             if ($type === 'person') {
                 $marker = 'MDABIO' . bin2hex(random_bytes(16));
-                $biographies[$marker] = self::person($meta);
+                $biographies[$marker] = self::person($meta, $slug);
                 $blocks[] = $marker;
             } else {
                 $honor = self::honor($type, $meta);
@@ -203,10 +203,11 @@ final class PageTemplates
         return $notice === '' ? $honor : $notice . "\n" . $honor;
     }
 
-    private static function person(array $meta): string
+    private static function person(array $meta, string $slug): string
     {
         $html = '<div class="biography border rounded p-2">';
-        if ($meta['photo'] !== '') $html .= '{{Imagem:' . $meta['photo'] . '}}';
+        [$photo] = PageSlugs::fromTitle($slug, '');
+        $html .= '{{Imagem:' . $photo . '|largura=100%}}';
         foreach (['birth_date' => ['Nascimento', '<i class="bi bi-star-fill"></i>'], 'death_date' => ['Morte', '†']] as $key => [$label, $icon]) {
             if ($meta[$key] !== '') {
                 $html .= '<p class="text-center mb-2"><span aria-hidden="true">' . $icon

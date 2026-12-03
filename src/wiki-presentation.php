@@ -631,6 +631,10 @@ function page_templates($conteudo, $page)
 			(@$vls["altura"] <> "" ? ";height:" . $vls["altura"] . "px" : "") .
 			(@$vls["max_largura"] <> "" ? ";max-width:" . $vls["max_largura"] . "px" : "");
 
+		if (($vls["largura"] ?? "") === "100%") {
+			$style_img = "width:100%;max-width:100%;height:auto";
+		}
+
 		$tmp = "<figure style='text-align:center;" .
 			(@$vls["alinhamento"] <> "" ? ";float:" . $vls["alinhamento"] : "") .
 			//               (@$vls["largura"]<>""?";width:".$vls["largura"]."px":";imagem@".str_to_url(@$vls["url"],false)."!WIDTH_INFO").
