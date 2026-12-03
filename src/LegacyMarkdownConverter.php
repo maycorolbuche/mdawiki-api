@@ -62,9 +62,11 @@ final class LegacyMarkdownConverter
                 return "\n\n" . $token . "\n\n";
             }, $source);
         $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
+        // Recover a missing top-level item from the text introducing its sublist.
         $source = preg_replace_callback(
-            '/^(\h*(?![#@%*=]|\[\[[#@%]=)[^\s\n][^\n]*:\h*)\n(?:\h*\n)*(#@(?![#@%*])[^\n]*(?:\n#@(?![#@%*])[^\n]*)*)/mu',
-            static fn (array $m): string => '*' . trim($m[1]) . "\n" . preg_replace('/^#@/m', '*@', $m[2]),
+            '/^(\h*(?![#@%*=]|\[\[[#@%]=|---\h*$|' . $prefix . ')\S[^\n]*)\n(?:\h*\n)*'
+            . '([#@%*][#@%*](?![#@%*])[^\n]*(?:\n[#@%*](?=[#@%*]|\[\[[#@%]=)[^\n]*)*)/mu',
+            static fn (array $m): string => '*' . trim($m[1]) . "\n" . preg_replace('/^[#@%*]/m', '*', $m[2]),
             $source
         );
         $counters = [];

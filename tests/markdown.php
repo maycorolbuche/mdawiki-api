@@ -56,6 +56,12 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(str_contains($rendered['html'], 'seguinte*:')
     && str_contains($rendered['html'], '<p>* Observação.</p>'),
     'O asterisco da chamada e o da nota devem continuar visíveis.');
+$converted = $converter->convert("#Cerimônias\n#@Investidura\nExplicar cada cerimônia\n##Qual o objetivo?\n##Quem dirige o programa?\n[[#=3]]Entrega de emblemas");
+check(str_contains($converted, "- Explicar cada cerimônia\n  1. Qual o objetivo?\n  2. Quem dirige o programa?\n3. Entrega de emblemas"),
+    'A introdução de uma sublista numérica órfã deve virar o item pai.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<li>Explicar cada cerimônia\s*<ol>\s*<li>Qual o objetivo\?</li>~u', $rendered['html']) === 1,
+    'As perguntas numeradas devem ser renderizadas dentro do item introdutório.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
