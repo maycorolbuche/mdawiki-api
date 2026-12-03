@@ -57,11 +57,17 @@ final class MarkdownMigration
             }
             return $result;
         }
-        $markdown = $this->converter->convert($row['source'] ?? '');
+        $source = $row['source'] ?? '';
+        $markdown = $this->converter->convert($source);
         if (strlen($markdown) > 500000) throw new \RuntimeException('Markdown excede o limite do editor.');
         $templates = (new PageTemplates($this->db))->load((int) $row['id']);
-        $before = $this->renderer->render($row['source'] ?? '', $row['slug'], templates: $templates);
         $after = $this->renderer->renderMarkdown($markdown, $row['slug'], $templates);
+        // Compare the common body: notes are removed and references become searchable Markdown.
+        $body = LegacyMarkdownConverter::withoutEditorialTemplates($source);
+        $before = $this->renderer->render($body, $row['slug'], templates: $templates);
+        if ($body !== $source) {
+            $after = $this->renderer->renderMarkdown($this->converter->convert($body), $row['slug'], $templates);
+        }
         $differences = $this->differences($before, $after);
         $report = $showSource ? ['markdown'=>$markdown] : [];
         if ($differences !== []) return $report + ['status'=>'review', 'differences'=>$differences];

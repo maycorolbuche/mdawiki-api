@@ -35,7 +35,7 @@ final class LegacyMarkdownConverter
                     'incluir' => "\n\n" . $protect($this->include($value)) . "\n\n",
                     'video' => "\n\n" . $protect($this->video($value)) . "\n\n",
                     'referencias' => "\n\n" . $protect($this->references($value)) . "\n\n",
-                    'mais_links' => "\n\n" . $protect($this->related($value)) . "\n\n",
+                    'mais_links' => '',
                 };
             }, $source);
         $source = preg_replace_callback('/^\h*\{\{Cor:(#[0-9a-f]{3,8}|[a-z]{1,20})\}\}\h*$\n(.*?)^\h*\{\{\/Cor\}\}\h*$/imsu',
@@ -268,47 +268,48 @@ final class LegacyMarkdownConverter
         }, $cells));
     }
 
+    public static function withoutEditorialTemplates(string $source): string
+    {
+        return preg_replace('~\[codigo\].*?\[/codigo\](*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|\{\{(?:Refer[eê]ncias|Mais Links):.*?\}\}~isu', '', $source);
+    }
+
     private function references(string $value): string
     {
         $title = 'Referências';
+        $level = 2;
         $items = [];
+        $pending = null;
         foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value, -1, PREG_SPLIT_NO_EMPTY) as $part) {
-            [$key, $entry] = array_pad(explode('=', trim($part), 2), 2, '');
+            $part = trim($part);
+            [$key, $entry] = str_contains($part, '=') ? explode('=', $part, 2) : ['texto', $part];
             $entry = trim($entry);
             switch (Database::id(trim($key))) {
-                case 'titulo': $title = $entry; break;
-                case 'texto': $items[] = $this->inline($entry); break;
+                case 'titulo':
+                    if (preg_match('/^(={2,6})(.+?)\1$/u', $entry, $heading)) {
+                        $level = strlen($heading[1]);
+                        $entry = trim($heading[2]);
+                    }
+                    if ($entry !== '') $title = $this->inline($entry);
+                    break;
+                case 'texto':
+                    if ($pending !== null) $items[] = $pending;
+                    $pending = $entry === '' ? null : $this->inline($entry);
+                    break;
                 case 'link':
-                    if (!$items) throw new \RuntimeException('Referência sem texto.');
-                    if (preg_match('~^https?://~i', $entry)) $items[array_key_last($items)] .= ' — <' . $entry . '>';
-                    elseif ($entry !== '') $items[array_key_last($items)] .= ' — ' . $this->inline($entry);
+                    if ($entry === '') break;
+                    if (preg_match('~^https?://~i', $entry)) {
+                        $destination = str_replace([' ', '(', ')', '<', '>'], ['%20', '%28', '%29', '%3C', '%3E'], $entry);
+                        $items[] = $pending === null ? '<' . $destination . '>' : '[' . $pending . '](' . $destination . ')';
+                    } else {
+                        $items[] = ($pending === null ? '' : $pending . ' — ') . $this->inline($entry);
+                    }
+                    $pending = null;
                     break;
                 case '': break;
                 default: throw new \RuntimeException('Referência com parâmetro desconhecido.');
             }
         }
-        return '## ' . $title . "\n\n" . implode("\n", array_map(static fn (int $i, string $item): string => ($i + 1) . '. ' . $item, array_keys($items), $items));
-    }
-
-    private function related(string $value): string
-    {
-        $label = 'Veja também';
-        $links = [];
-        foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value, -1, PREG_SPLIT_NO_EMPTY) as $part) {
-            [$key, $entry] = array_pad(explode('=', trim($part), 2), 2, '');
-            $key = Database::id(trim($key));
-            if ($key === '') continue;
-            if ($key === 'texto') {
-                $label = trim($entry);
-            } elseif ($key === 'links' || str_starts_with($key, 'link_')) {
-                foreach (preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|,/u', $entry, -1, PREG_SPLIT_NO_EMPTY) as $link) {
-                    $link = trim($link);
-                    if ($link !== '') $links[] = '- ' . $this->inline(str_starts_with($link, '[[') ? $link : '[[' . $link . ']]');
-                }
-            } else {
-                throw new \RuntimeException('Nota de links com parâmetro sem conversão: ' . $key);
-            }
-        }
-        return ":::veja-tambem\n" . $this->inline($label) . "\n\n" . implode("\n", $links) . "\n:::";
+        if ($pending !== null) $items[] = $pending;
+        return str_repeat('#', $level) . ' ' . $title . "\n" . implode("\n", array_map(static fn (string $item): string => '- ' . $item, $items));
     }
 }
