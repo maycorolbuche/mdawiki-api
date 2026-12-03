@@ -62,6 +62,13 @@ final class LegacyMarkdownConverter
                 return "\n\n" . $token . "\n\n";
             }, $source);
         $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
+        // Keep a prose introduction inside the active requirement when it precedes a third-level list.
+        $source = preg_replace_callback(
+            '/^([#@%*][^\n]*)\n(\h*(?![#@%*=]|\[\[[#@%]=|---\h*$|' . $prefix . ')\S[^\n]*)\n'
+            . '(?=([#@%*])[#@%*]{2}(?![#@%*]))/mu',
+            static fn (array $m): string => $m[1] . "\n" . $m[3] . '*' . trim($m[2]) . "\n",
+            $source
+        );
         // Recover a missing top-level item from the text introducing its sublist.
         $source = preg_replace_callback(
             '/^(\h*(?![#@%*=]|\[\[[#@%]=|---\h*$|' . $prefix . ')\S[^\n]*)\n(?:\h*\n)*'

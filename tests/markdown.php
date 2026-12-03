@@ -76,6 +76,12 @@ check(str_contains($rendered['html'], '<li>2. Resolver:')
     && str_contains($rendered['html'], 'a<sub>1</sub>')
     && !str_contains($rendered['text'], '[2]') && str_contains($rendered['text'], '(x + y2)3'),
     'Expoentes e índices dentro de listas devem ser renderizados e indexados sem a marcação.');
+$converted = $converter->convert("#Cumprir uma opção:\n#@Pesquisar uma cidade.\nDepois, descobrir o seguinte:\n#*#População\n#*#Comidas típicas\n#Próximo requisito");
+check($converted === "1. Cumprir uma opção:\n   a. Pesquisar uma cidade.\n   - Depois, descobrir o seguinte:\n     1. População\n     2. Comidas típicas\n2. Próximo requisito\n",
+    'A introdução de uma sublista de terceiro nível deve virar um item com marcador dentro do requisito.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<ul>\s*<li>Depois, descobrir o seguinte:\s*<ol>\s*<li>População</li>~u', $rendered['html']) === 1,
+    'Os itens numerados devem ficar dentro do marcador introdutório no HTML.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
