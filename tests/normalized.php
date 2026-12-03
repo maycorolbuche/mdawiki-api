@@ -717,7 +717,7 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && str_contains($previewed->body['data']['html'], '<a class="link_nok text-danger" href="https://example.test/Entidade-ausente/">Entidade</a>')
     && str_contains($previewed->body['data']['html'], '26 de novembro de 1827')
     && str_contains($previewed->body['data']['html'], '16 de julho de 1915')
-    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015')
+    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015 – atual</dd>')
     && str_contains($previewed->body['data']['html'], 'class="link_nok text-danger"')
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
