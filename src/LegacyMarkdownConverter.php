@@ -137,11 +137,14 @@ final class LegacyMarkdownConverter
             $plain = false;
         }
         $output = implode("\n", $result);
-        // A wiki emphasis span can continue across the hard breaks of a paragraph.
-        $output = preg_replace_callback('/(?<!\x27)(\x27{2,3})(?!\x27|\s)([^\n]*\x5c\n(?:[^\n]*\x5c\n)*[^\n]*?\S)\1(?!\x27)/u',
+        // Markdown emphasis must close at each paragraph boundary, even when the wiki span continues.
+        $continuation = '(?:\x5c\n|\n\h*\n(?!' . $prefix . '|[#*>\x27]|\d+[.)]\h|\s))';
+        $output = preg_replace_callback('/(?<!\x27)(\x27{2,3})(?!\x27|\s)([^\n]*' . $continuation
+            . '(?:[^\n]*' . $continuation . ')*[^\n]*?\S)\1(?!\x27)/u',
             static function (array $m): string {
                 $marker = str_repeat('*', strlen($m[1]) - 1);
-                return $marker . $m[2] . $marker;
+                $paragraphs = preg_split('/\n\h*\n/', $m[2]);
+                return $marker . implode($marker . "\n\n" . $marker, array_map('trim', $paragraphs)) . $marker;
             }, $output);
         if (preg_match('/\{\{[^}\r\n]{0,80}|\[\[[^\]\r\n]{0,80}|\{\||\[\/?codigo\]/iu', $output, $m)) {
             throw new \RuntimeException('Marcação wiki sem conversão: ' . $m[0]);
