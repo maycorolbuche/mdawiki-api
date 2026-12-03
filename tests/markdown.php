@@ -99,6 +99,12 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(array_column($rendered['headings'], 'id') === ['meu_deus']
     && preg_match('~<li>Criar um mural:\s*<ul>\s*<li>\s*<ul>\s*<li>A Criação</li>~u', $rendered['html']) === 1,
     'A lista deve permanecer aninhada sem criar um tópico extra.');
+$converted = $converter->convert("*'''Joel:'''2:12-31");
+check($converted === "- **Joel:** 2:12-31\n", 'O número após a pontuação em negrito precisa de um separador Markdown.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], '<strong>Joel:</strong> 2:12-31')
+    && trim($rendered['text']) === 'Joel: 2:12-31',
+    'A referência deve conservar o negrito e entrar no índice sem asteriscos.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
