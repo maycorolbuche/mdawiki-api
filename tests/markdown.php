@@ -117,6 +117,11 @@ check(str_contains($included['html'], 'Abertura.') && !str_contains($included['h
     && str_contains($wiki->renderMarkdown('::incluir[/Seções#desbravadores]', 'Teste')['html'], 'Subseção.')
     && !str_contains($wiki->render('{{Incluir:Seções#Desbravadores}}', 'Teste')['html'], 'Subseção.'),
     'Inclusões legadas devem parar no primeiro subtítulo mesmo quando o destino já foi convertido.');
+$converted = $converter->convert('*https://example.com/article?id=G9A8&amp;highlight=y#fn1');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(trim($rendered['text']) === 'https://example.com/article?id=G9A8&highlight=y#fn1'
+    && $rendered['external_links'][0]['url'] === 'https://example.com/article?id=G9A8&highlight=y#fn1',
+    'O separador de parâmetros de uma URL legada deve ser decodificado antes do autolink.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
