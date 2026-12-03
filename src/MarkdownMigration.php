@@ -30,7 +30,8 @@ final class MarkdownMigration
         } else {
             $filter .= $rollback ? " AND source_format = 'markdown'" : " AND (source_format = 'wiki'
                 OR (source_format = 'markdown' AND (source LIKE '%{cor=%' OR source LIKE '%:::cor%'
-                    OR source LIKE '%{{Cor:%' OR source LIKE '%{{/Cor}}%')))";
+                    OR source LIKE '%{{Cor:%' OR source LIKE '%{{/Cor}}%'
+                    OR source LIKE '%{tamanho=%' OR source LIKE '%TamanhoTexto%')))";
         }
         while ($batch = $this->db->rows("SELECT id, slug, source, source_format FROM pages WHERE id > ? AND $filter ORDER BY id LIMIT 100", [$after])) {
             foreach ($batch as $row) {
@@ -53,7 +54,7 @@ final class MarkdownMigration
         $pageId = (int) $row['id'];
         if ($row['source_format'] !== 'wiki') {
             $source = $row['source'] ?? '';
-            $markdown = LegacyMarkdownConverter::withoutMarkdownColors($source);
+            $markdown = LegacyMarkdownConverter::withoutMarkdownTextSize(LegacyMarkdownConverter::withoutMarkdownColors($source));
             $changed = $markdown !== $source;
             $result = ['status'=>$changed ? ($apply ? 'updated_markdown' : 'ready') : 'already_markdown'];
             if ($changed && $showSource) $result['markdown'] = $markdown;
