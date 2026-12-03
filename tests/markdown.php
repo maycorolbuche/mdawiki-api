@@ -139,6 +139,9 @@ check(str_contains($rendered['html'], '<th><span class="d-block text-center"><st
     && str_contains($rendered['html'], 'Primeiro verso <br> Segundo verso. <br><br> Outra estrofe.')
     && !str_contains($rendered['text'], 'alinhamento'),
     'O cabeçalho deve manter o alinhamento e a célula deve preservar as quebras dos versos.');
+$converted = $converter->convert("{|class=\"tabela-artigo\" style=\"width: 470px;\"\n|!!-\n|Ano\n|Evento\n|!!-\n|'''2019'''\n|Campori\n|}");
+check($converted === "| Ano | Evento |\n| --- | --- |\n| **2019** | Campori |\n",
+    'A largura fixa da tabela legada deve dar lugar ao layout padrão GFM.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),

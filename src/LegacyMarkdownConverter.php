@@ -328,7 +328,7 @@ final class LegacyMarkdownConverter
         $rows = preg_split('/^\|(?:![^!\n]*!)?-\h*$/m', $body, -1, PREG_SPLIT_NO_EMPTY);
         $rows = array_values(array_filter($rows, static fn (string $row): bool => trim($row) !== ''));
         if ($rows === []) return '';
-        if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*100%;")?$/iD', $options)) {
+        if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*(?:100%|[1-9]\d*px);")?$/iD', $options)) {
             throw new \RuntimeException('Tabela com opções que exigem revisão.');
         }
         $cells = [];
