@@ -126,7 +126,9 @@ final class WikiRenderer
         $id = Database::id($slug);
         if (in_array($id, $includeStack, true)) throw new HttpError(422, 'include_cycle', 'Inclusão circular: ' . $slug);
         $markdown = [];
-        $source=$this->includes($source,[...$includeStack, $id], $biographies, $markdown);
+        $source=LegacyMarkdownConverter::withoutLegacyTextSize(
+            $this->includes($source,[...$includeStack, $id], $biographies, $markdown)
+        );
         $meta=['categories'=>[],'links'=>[],'external_links'=>[],'includes'=>[],'templates'=>[],'images'=>[],'image_refs'=>[],'videos'=>[],'headings'=>[],'redirect'=>null];
         $meta['categories'] = self::legacyCategories($source);
         preg_match_all('~{{([^{}]+)}}~u',$source,$templates); $meta['templates']=$templates[1];

@@ -38,6 +38,7 @@ final class LegacyMarkdownConverter
                     'mais_links' => '',
                 };
             }, $source);
+        $source = self::withoutLegacyTextSize($source);
         $source = preg_replace('~\{\{(?:Cor:[^{}\n]*|/Cor)\}\}~iu', '', $source);
         $source = preg_replace_callback('/\{\{(Imagens|Centro|Direita|Colunas:\d+)\}\}|\{\{\/(Imagens|Centro|Direita|Colunas)\}\}/iu',
             static function (array $m) use ($protect): string {
@@ -78,9 +79,8 @@ final class LegacyMarkdownConverter
             static fn (array $m): string => '*' . trim($m[1]) . "\n" . preg_replace('/^[#@%*]/m', '*', $m[2]),
             $source
         );
+        $source = preg_replace("/^\h*'''(={2,6}[^=\n]+={2,6})'''\h*$/mu", '$1', $source);
         $source = preg_replace('/^---(?=[^\s-])/m', "---\n\n", $source);
-        $source = preg_replace('/(\{\{TamanhoTexto:[1-7]\}\})[^\n]*?\K\{\{TamanhoTexto:[1-7]\}\}([^\n{}]+)\{\{\/TamanhoTexto\}\}(?=[^\n]*\{\{\/TamanhoTexto\}\})/imu', '$2', $source);
-        $source = preg_replace("/^\h*\{\{TamanhoTexto:[1-7]\}\}'''(={2,6}[^=\n]+={2,6})'''\{\{\/TamanhoTexto\}\}\h*$/imu", '$1', $source);
         $source = preg_replace('/^\h*(={2,6})([^=\n]+)\1(?=\S)/mu', "$0\n\n", $source);
         $counters = [];
         $previous = '';
@@ -261,7 +261,6 @@ final class LegacyMarkdownConverter
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
         $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
-        $value = preg_replace('/\{\{TamanhoTexto:([1-7])\}\}(.+?)\{\{\/TamanhoTexto\}\}/iu', '[$2]{tamanho=$1}', $value);
         // A trailing legacy break would become a literal backslash at the end of a Markdown block.
         $value = preg_replace('~(?:-//-\h*)+$~D', '', $value);
         return str_replace(['{Sup}', '{Sub}', '-//-'], ['{sup}', '{sub}', "\\\n"], $value);
@@ -367,6 +366,24 @@ final class LegacyMarkdownConverter
             }, $row);
             return '| ' . implode(' | ', $cells) . ' |';
         }, $cells));
+    }
+
+    public static function withoutLegacyTextSize(string $source): string
+    {
+        return preg_replace('~\[codigo\].*?\[/codigo\](*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|\{\{(?:TamanhoTexto:[^{}\r\n]*|/TamanhoTexto)\}\}~isu', '', $source);
+    }
+
+    public static function withoutMarkdownTextSize(string $source): string
+    {
+        if (stripos($source, 'tamanho') === false) return $source;
+        return MarkdownSyntax::lines($source, static function (string $line): string {
+            $line = preg_replace('~(\x60+).*?\1(*SKIP)(*F)|\{\{(?:TamanhoTexto:[^{}\r\n]*|/TamanhoTexto)\}\}~iu', '', $line);
+            if (stripos($line, '{tamanho=') === false) return $line;
+            do {
+                $line = preg_replace('~(\x60+).*?\1(*SKIP)(*F)|(?<!\\\\)\[((?:[^\[\]\\\\]++|\\\\.|(?&brackets))*)\]\{tamanho=[1-7]\}(?(DEFINE)(?<brackets>\[(?:[^\[\]\\\\]++|\\\\.|(?&brackets))*\]))~iu', '$2', $line, -1, $removed);
+            } while ($removed > 0);
+            return $line;
+        });
     }
 
     public static function withoutMarkdownColors(string $source): string

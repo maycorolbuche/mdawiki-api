@@ -149,6 +149,12 @@ check(str_contains($rendered['html'], '<table>')
     && str_contains($rendered['text'], 'Texto *literal*.')
     && str_contains($rendered['html'], 'Veja a tabela.'),
     'A conversão deve aceitar largura percentual, preservar os títulos e manter os asteriscos literais.');
+$converted = $converter->convert("{{TamanhoTexto:3}}Trajetória\n{{/TamanhoTexto}}Texto {{TamanhoTexto:4}}'''em negrito'''{{/TamanhoTexto}}.");
+check($converted === "Trajetória\\\nTexto **em negrito**.\n", 'A remoção da macro deve preservar o texto em várias linhas e o negrito.');
+$rendered = $wiki->renderMarkdown('[Texto **em negrito**]{tamanho=4}', 'Teste');
+check(str_contains($rendered['html'], '<p>Texto <strong>em negrito</strong></p>'), 'Páginas já convertidas devem exibir o conteúdo sem a marcação de tamanho.');
+check($converter::withoutMarkdownTextSize('[Veja [Alvo](/Alvo)]{tamanho=4}') === 'Veja [Alvo](/Alvo)',
+    'A remoção do tamanho deve preservar links na área formatada.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
