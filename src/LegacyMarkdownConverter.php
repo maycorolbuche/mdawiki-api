@@ -85,11 +85,13 @@ final class LegacyMarkdownConverter
                 $plain = false;
                 continue;
             }
-            if (preg_match('/^([#@%*]*)(?:\[\[([#@%])=(\d+)\]\])?(.*)$/u', $line, $list) && ($list[1] !== '' || $list[2] !== '')) {
+            if (preg_match('/^([#@%*]*)(?:\[\[([#@%])=?(\d+)\]\])?(.*)$/u', $line, $list) && ($list[1] !== '' || $list[2] !== '')) {
                 $plain = false;
                 $levels = $list[1] . $list[2];
                 $depth = strlen($levels) - 1;
                 if ($depth > strlen($previous)) throw new \RuntimeException('Lista com salto de nível: ' . $levels);
+                // The open parent items determine indentation, even if legacy prefixes disagree.
+                $levels = substr($previous, 0, $depth) . $levels[$depth];
                 if ($previous === '' && $result !== [] && end($result) !== '') $result[] = '';
                 $counters = array_slice($counters, 0, $depth + 1);
                 $number = $list[3] !== '' ? (int) $list[3] : (($previous[$depth] ?? '') === $levels[$depth] ? ($counters[$depth] ?? 0) + 1 : 1);
