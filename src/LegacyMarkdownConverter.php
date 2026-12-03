@@ -235,7 +235,7 @@ final class LegacyMarkdownConverter
             $offset = isset($m[4]) ? 4 : 1;
             return $m[$offset] . str_replace('*', '\\*', $m[$offset + 1]) . $m[$offset + 2];
         }, $value);
-        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''(?<=\p{P}''')(?=\p{L})/u", '$1**$2**$3 ', $value);
+        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''(?<=\p{P}''')(?=[\p{L}\p{N}])/u", '$1**$2**$3 ', $value);
         $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''/u", '$1**$2**$3', $value);
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
