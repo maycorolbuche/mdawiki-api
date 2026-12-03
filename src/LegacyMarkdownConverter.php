@@ -101,7 +101,8 @@ final class LegacyMarkdownConverter
                 $counters[$depth] = $number;
                 $marker = self::marker($levels[$depth], $number);
                 $itemIndent = $indent . str_repeat(' ', strlen($marker) + 1);
-                $result[] = $indent . $marker . ' ' . $this->inline(trim($list[4]));
+                $content = preg_replace('/^(\d{1,9})([.)])(?=\h)/', '$1\\\\$2', trim($list[4]));
+                $result[] = $indent . $marker . ' ' . $this->inline($content);
                 $previous = $levels;
                 continue;
             }

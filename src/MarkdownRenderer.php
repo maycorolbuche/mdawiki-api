@@ -57,7 +57,7 @@ final class MarkdownRenderer
                 if ($start > 0) {
                     $alphabeticalItemIndent = !$roman && $m[1] !== '' ? strlen($m[1]) + strlen($m[2]) + 2 : null;
                     $marker = '1' . str_repeat('0', $roman ? 0 : max(0, strlen($m[2]) - 4)) . ')';
-                    return $m[1] . $marker . str_repeat(' ', max(1, strlen($m[2]) + 2 - strlen($marker)))
+                    $line = $m[1] . $marker . str_repeat(' ', max(1, strlen($m[2]) + 2 - strlen($marker)))
                         . $stash($roman ? 'roman' : 'alpha', (string) $start) . $m[4];
                 }
             }
@@ -128,7 +128,7 @@ final class MarkdownRenderer
         foreach (iterator_to_array($index->query('.//*[contains(concat(" ", normalize-space(@class), " "), " wiki-image-caption ") or contains(concat(" ", normalize-space(@class), " "), " wiki-gallery-item ")]', $indexRoot)) as $caption) {
             $caption->parentNode->removeChild($caption);
         }
-        $text = $indexRoot->textContent;
+        $text = $this->inlineAttributes($indexRoot->textContent, $operations, $prefix, plain: true);
 
         $blocks = [];
         foreach (iterator_to_array($xpath->query('.//p', $root)) as $p) {
@@ -332,18 +332,19 @@ final class MarkdownRenderer
         }
     }
 
-    private function inlineAttributes(string $html, array $operations, string $prefix): string
+    private function inlineAttributes(string $html, array $operations, string $prefix, bool $plain = false): string
     {
-        return preg_replace_callback('/\[([^\[\]\n]+)\](' . $prefix . '\d+x)/', static function (array $m) use ($operations): string {
+        return preg_replace_callback('/\[([^\[\]\n]+)\](' . $prefix . '\d+x)/', static function (array $m) use ($operations, $plain): string {
             [, $attribute] = $operations[$m[2]];
             [$key, $value] = array_pad(explode('=', $attribute, 2), 2, '');
-            return match (true) {
+            $rendered = match (true) {
                 $key === 'sub' || $key === 'sup' => '<' . $key . '>' . $m[1] . '</' . $key . '>',
                 $key === 'sublinhado' => '<u>' . $m[1] . '</u>',
                 $key === 'cor' && preg_match('/^(?:#[0-9a-f]{3,8}|[a-z]{1,20})$/iD', $value) => '<span style="color:' . $value . '">' . $m[1] . '</span>',
                 $key === 'tamanho' && preg_match('/^[1-7]$/D', $value) => '<span style="font-size:' . [1=>10, 12, 16, 18, 24, 32, 48][(int) $value] . 'px">' . $m[1] . '</span>',
                 default => $m[0],
             };
+            return $plain && $rendered !== $m[0] ? $m[1] : $rendered;
         }, $html);
     }
 }
