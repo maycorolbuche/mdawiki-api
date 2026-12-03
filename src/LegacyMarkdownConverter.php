@@ -344,11 +344,19 @@ final class LegacyMarkdownConverter
         array_splice($cells, 1, 0, [array_fill(0, $width, '---')]);
         return implode("\n", array_map(function (array $row) use ($tokens): string {
             $cells = array_map(function (string $cell) use ($tokens): string {
+                // Preserve explicit line breaks and stanza gaps in verse cells.
+                if (preg_match('/ {2,}\n/', $cell)) {
+                    $cell = preg_replace('/\h*\n\h*\n(?:\h*\n)*/', ' {quebra}{quebra} ', $cell);
+                    $cell = preg_replace('/ {2,}\n/', ' {quebra} ', $cell);
+                }
                 // A GFM table row must occupy one source line.
                 $cell = preg_replace('/\n\h*[#@%*]+\h*(?=\S)/', ' {quebra} ', "\n" . $cell);
                 $cell = preg_replace('/^\h*\{quebra\}\h*/', '', $cell);
                 $cell = $this->inline(preg_replace('/\h*\n\h*/', ' ', trim($cell)));
                 $cell = strtr($cell, $tokens);
+                if (preg_match('/^\s*:::alinhamento\{lado=(centro|direita)\}\s*(.*?)\s*:::\s*$/sD', $cell, $alignment)) {
+                    $cell = '[' . $alignment[2] . ']{alinhamento=' . $alignment[1] . '}';
+                }
                 return str_replace(["\\\n", "\n", '|'], [' ', ' ', '\\|'], $cell);
             }, $row);
             return '| ' . implode(' | ', $cells) . ' |';

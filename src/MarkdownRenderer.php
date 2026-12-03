@@ -82,7 +82,7 @@ final class MarkdownRenderer
             }
             // Protect wiki attributes from Markdown emphasis without rewriting code spans.
             return preg_replace_callback(
-                '/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado|quebra)\}/u',
+                '/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho|alinhamento)=([^{}]+)\}|\{(sub|sup|sublinhado|quebra)\}/u',
                 static fn(array $m): string => $m[0][0] === '`' ? $m[0]
                     : $stash('attribute', substr($m[0], 1, -1)),
                 $line
@@ -379,6 +379,8 @@ final class MarkdownRenderer
             [$key, $value] = array_pad(explode('=', $attribute, 2), 2, '');
             $rendered = match (true) {
                 $key === 'sub' || $key === 'sup' => '<' . $key . '>' . $m[1] . '</' . $key . '>',
+                $key === 'alinhamento' && in_array($value, ['centro', 'direita'], true)
+                    => '<span class="d-block ' . ($value === 'centro' ? 'text-center' : 'text-end') . '">' . $m[1] . '</span>',
                 $key === 'sublinhado' => '<u>' . $m[1] . '</u>',
                 $key === 'cor' && preg_match('/^(?:#[0-9a-f]{3,8}|[a-z]{1,20})$/iD', $value) => '<span style="color:' . $value . '">' . $m[1] . '</span>',
                 $key === 'tamanho' && preg_match('/^[1-7]$/D', $value) => '<span style="font-size:' . [1 => 10, 12, 16, 18, 24, 32, 48][(int) $value] . 'px">' . $m[1] . '</span>',
