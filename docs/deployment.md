@@ -72,8 +72,8 @@ de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrange
 
 Instale as dependências pelo `composer.lock` e aplique
 `migrations/008_page_source_format.sql` na base normalizada de teste antes de
-ativar esta versão da API. Publique o front compatível em seguida. Defina
-`MARKDOWN_NEW_PAGES=true` para oferecer Markdown na criação de artigos. Artigos
+ativar esta versão da API. Publique o front compatível em seguida. O editor abre novos artigos em Markdown por padrão.
+`MARKDOWN_NEW_PAGES=false` seleciona o editor wiki para novos artigos. Artigos
 existentes usam o valor de `source_format`.
 
 O conversor aceita o slug de uma página ou percorre a base em lotes. A saída é

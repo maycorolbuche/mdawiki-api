@@ -40,7 +40,7 @@ final class WikiRenderer
     }
     public function markdownForNewPages(): bool
     {
-        return (bool) ($this->config['markdown_new_pages'] ?? false);
+        return (bool) ($this->config['markdown_new_pages'] ?? true);
     }
 
     public function renderMarkdown(string $source, string $slug, array $templates = [], array $stack = []): array
