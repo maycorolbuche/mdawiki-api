@@ -139,6 +139,19 @@ check(count($rendered['image_refs']) === 1 && $rendered['videos'] === ['https://
     && str_contains($rendered['html'], '<strong>Observação:</strong> Texto')
     && !str_contains($rendered['html'], '<pre>'),
     'A conversão deve preservar a mídia dentro de células e tratar o texto indentado como prosa.');
+$db->pdo->exec("INSERT INTO pages VALUES (20, 'foto-incluida', 'Foto-Incluida', '![Incluída](/i/Incluida)', 'markdown', 1, 'article'),
+    (21, 'foto-legada', 'Foto-Legada', '{{Imagem:Direta}}', 'wiki', 1, 'article')");
+$legacy = "{{Incluir:Foto Incluida}}\n{{Incluir:Foto Legada}}";
+$before = $wiki->render($legacy, 'Teste');
+$after = $wiki->renderMarkdown($converter->convert($legacy), 'Teste');
+$migration = new \MDAWiki\MarkdownMigration($db, $config);
+$differences = new ReflectionMethod($migration, 'differences');
+check(array_column($before['image_refs'], 'name') !== array_column($after['image_refs'], 'name')
+    && $differences->invoke($migration, $before, $after) === [],
+    'A ordem de coleta das imagens incluídas não deve bloquear a migração.');
+$after['image_refs'][] = $after['image_refs'][0];
+check($differences->invoke($migration, $before, $after) === ['imagens'],
+    'A validação deve continuar detectando diferenças na quantidade de imagens.');
 $honor = [[
     'template' => 'pathfinder_honor',
     'meta' => ['area_code' => 'AA', 'code' => '10', 'level' => '1', 'year' => '1938',

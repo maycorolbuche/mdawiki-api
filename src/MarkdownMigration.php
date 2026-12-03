@@ -110,7 +110,8 @@ final class MarkdownMigration
         foreach ($sets as $label => [$key, $map]) {
             $old = array_map($map, $before[$key]);
             $new = array_map($map, $after[$key]);
-            if ($key === 'links') {
+            // Renderers can collect references from included pages in different orders.
+            if ($key === 'links' || $key === 'image_refs') {
                 sort($old);
                 sort($new);
             }
