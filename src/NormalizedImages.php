@@ -27,6 +27,24 @@ final class NormalizedImages
             [$identifier, 'imagem@' . Database::id(preg_replace('/^imagem@/iu', '', $name)), $identifier]);
     }
 
+    public function ensureReference(string $name): int|string|null
+    {
+        try {
+            [$slug, $identifier] = PageSlugs::fromTitle($name, '');
+        } catch (\RuntimeException) {
+            return null;
+        }
+        if (mb_strlen($slug) > 250 || mb_strlen($identifier) > 250) return null;
+
+        $existing = $this->lookup($name);
+        if ($existing !== null) return $existing['id'];
+
+        $this->db->run("INSERT INTO images (identifier, slug, title, meta, file_id)
+            VALUES (?, ?, ?, '{}', NULL) ON DUPLICATE KEY UPDATE id = id",
+            [$identifier, $slug, str_replace('-', ' ', $slug)]);
+        return $this->lookup($slug, true)['id'] ?? null;
+    }
+
     public function show(string $name): array
     {
         $image = $this->lookup($name);

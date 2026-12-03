@@ -67,3 +67,60 @@ Em uma base existente, pause o tráfego e as rotinas da API, aplique
 [`005_rename_page_media_to_page_images.sql`](../migrations/005_rename_page_media_to_page_images.sql)
 uma vez na base normalizada e publique a versão que usa `page_images` antes
 de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrangeiras.
+
+## Piloto do editor Markdown
+
+Instale as dependências pelo `composer.lock` e aplique
+`migrations/008_page_source_format.sql` na base normalizada de teste antes de
+ativar esta versão da API. Publique o front compatível em seguida. O editor abre novos artigos em Markdown por padrão.
+`MARKDOWN_NEW_PAGES=false` seleciona o editor wiki para novos artigos. Artigos
+existentes usam o valor de `source_format`.
+
+O conversor aceita o slug de uma página ou percorre a base em lotes. A saída é
+JSON por linha. `ready` indica que o conversor encontrou equivalência nas
+verificações automáticas. `review` aponta uma marcação pendente ou uma diferença.
+Confira a apresentação dos artigos piloto em uma cópia da base.
+
+```sh
+php bin/migrate-pages-markdown.php > simulacao.ndjson
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --show-source
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --apply
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --rollback
+```
+
+`--apply` grava apenas páginas aptas e guarda a fonte original por página.
+`--rollback` exige um slug e a fonte Markdown ainda com o hash da conversão.
+Ambos reconstroem as relações pelo fluxo da API. O histórico anterior é
+preservado. O código de saída é 1 quando há páginas para revisar. Use o relatório
+para localizar cada ocorrência.
+
+## Converter o histórico para Markdown
+
+A partir desta versão, `page_revisions.source` armazena Markdown. A coluna de
+formato permanece em `pages`, pois artigos atuais ainda podem usar wiki.
+
+Para converter um artigo com todo o histórico dele em uma execução:
+
+```sh
+php bin/migrate-pages-markdown.php --page=Especialidade-de-Evangelismo --apply
+```
+
+O relatório inclui `revisions_converted`. Reexecutar com o mesmo slug converte
+revisões pendentes mesmo se o artigo já estiver em Markdown. O comando por
+página mantém a coluna de formato das revisões até a conclusão da migração
+global. O rollback do artigo restaura sua fonte e não altera as revisões.
+
+Na base que já recebeu a migration 008, faça backup e execute a rotina com os
+editores e processos que gravam revisões pausados. Implante a API desta versão
+antes de voltar a permitir gravações.
+
+```sh
+php bin/migrate-revisions-markdown.php > revisoes-simulacao.ndjson
+php bin/migrate-revisions-markdown.php --apply > revisoes-conversao.ndjson
+```
+
+A aplicação converte em lotes e remove `page_revisions.source_format` ao final.
+Os IDs, datas, autores, vínculos e o HTML histórico são preservados. O estado
+`legacy_block` indica uma revisão armazenada como bloco de código Markdown, com
+o wiki original intacto para que a restauração continue disponível. A mesma
+regra vale para novas revisões de artigos que ainda usam o editor wiki.

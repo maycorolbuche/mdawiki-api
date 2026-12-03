@@ -51,7 +51,7 @@ final class NormalizedCategoryMigration
 
         $pageId = (int) $page['id'];
         $current = array_map('strval', array_column($relations->categories($pageId), 'id'));
-        $ids = self::categoryIds($relations, $source, $current);
+        $ids = self::categoryIds($relations, $source ?? '', $current);
         foreach (array_slice($ids, count($current)) as $id) {
             $db->run('INSERT INTO page_categories (page_id, category_id, position)
                 SELECT ?, ?, COALESCE(MAX(position), 0) + 1 FROM page_categories WHERE page_id = ?', [$pageId, $id, $pageId]);
@@ -63,21 +63,24 @@ final class NormalizedCategoryMigration
     private static function migrateRevisions(Database $db, PageRelations $relations, int $pageId): int
     {
         $after = $count = 0;
-        while ($rows = $db->rows('SELECT id, revision_number, source, category_ids FROM page_revisions
-            WHERE page_id = ? AND id > ? ORDER BY id LIMIT 100', [$pageId, $after])) {
+        $hasFormat = $db->one("SHOW COLUMNS FROM page_revisions LIKE 'source_format'") !== null;
+        $formatColumn = $hasFormat ? ', source_format' : '';
+        while ($rows = $db->rows("SELECT id, revision_number, source, category_ids$formatColumn FROM page_revisions
+            WHERE page_id = ? AND id > ? ORDER BY id LIMIT 100", [$pageId, $after])) {
             foreach ($rows as $row) {
                 $after = (int) $row['id'];
-                $source = $row['source'] ?? '';
-                $clean = WikiRenderer::withoutCategoryMarkup($source);
+                $wiki = ($row['source_format'] ?? 'markdown') === 'wiki';
+                $source = $wiki ? ($row['source'] ?? '') : MarkdownRevisionSource::legacySource($row['source'] ?? '');
+                $clean = $source === null ? null : WikiRenderer::withoutCategoryMarkup($source);
                 if ($source === $clean && $row['category_ids'] !== null) {
                     continue;
                 }
                 try {
                     $current = $row['category_ids'] === null ? []
                         : json_decode($row['category_ids'], true, flags: JSON_THROW_ON_ERROR);
-                    $ids = self::categoryIds($relations, $source, $current);
+                    $ids = self::categoryIds($relations, $source ?? '', $current);
                     $db->run('UPDATE page_revisions SET source = ?, category_ids = ? WHERE id = ?',
-                        [$row['source'] === null ? null : $clean, json_encode($ids, JSON_THROW_ON_ERROR), $after]);
+                        [$clean === null || $source === $clean ? $row['source'] : ($wiki ? $clean : MarkdownRevisionSource::fromWiki($clean)), json_encode($ids, JSON_THROW_ON_ERROR), $after]);
                     $count++;
                 } catch (\Throwable $error) {
                     throw new \RuntimeException("Revisão {$row['revision_number']}: {$error->getMessage()}", 0, $error);

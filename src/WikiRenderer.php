@@ -38,9 +38,19 @@ final class WikiRenderer
         foreach (['url','url_mini','url_cp'] as $key) if (!empty($file[$key])) { $file[$key]=$this->mediaUrl($file[$key]);$base=rtrim($this->config['media_public_url'],'/').'/';if (str_starts_with($file[$key],$base)) $file[$key]=substr($file[$key],strlen($base)); }
         return ['IMAGEM'=>json_encode($file,JSON_UNESCAPED_UNICODE)];
     }
-    public function includes(string $source, array $stack=[], array &$biographies = []): string {
+    public function markdownForNewPages(): bool
+    {
+        return (bool) ($this->config['markdown_new_pages'] ?? true);
+    }
+
+    public function renderMarkdown(string $source, string $slug, array $templates = [], array $stack = []): array
+    {
+        return (new MarkdownRenderer($this->db, $this->config, $this))->render($source, $slug, $templates, $stack);
+    }
+
+    public function includes(string $source, array $stack=[], array &$biographies = [], array &$markdown = []): string {
         if (count($stack)>8) throw new HttpError(422,'include_depth','Limite de páginas incluídas excedido.');
-        return preg_replace_callback('~{{Incluir:([^{}]+)}}~iu',function($m) use($stack, &$biographies) {
+        return preg_replace_callback('~{{Incluir:([^{}]+)}}~iu',function($m) use($stack, &$biographies, &$markdown) {
             [$name,$section]=array_pad(explode('#',trim($m[1]),2),2,''); $id=Database::id($name);
             if (in_array($id,$stack,true)) throw new HttpError(422,'include_cycle','Inclusão circular: '.$name);
             if ($this->config['normalized_editor'] ?? false) {
@@ -52,12 +62,18 @@ final class WikiRenderer
             }
             if (!$p) return '<strong>Página incluída não encontrada: '.self::e($name).'</strong>';
             $text=$p['CONTEUDO_CODE'] ?? '';
+            if (($row['source_format'] ?? 'wiki') === 'markdown') {
+                $token = 'mdawikiinclude' . bin2hex(random_bytes(12));
+                $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
+                $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true, includeSubsections: false), $row['slug'], $templates, $stack);
+                return $token;
+            }
             if ($section==='!') $text=explode('==',$text,2)[0];
             elseif ($section!=='') { $parts=explode('=='.$section.'==',$text,2); $text=explode('==',$parts[1] ?? '',2)[0]; }
             if (isset($row['id']) && ($section === '' || $section === '!')) {
                 $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id']), $biographies) . $text;
             }
-            return $this->includes($text,[...$stack,$id], $biographies);
+            return $this->includes($text,[...$stack,$id], $biographies, $markdown);
         },$source);
     }
     public const CATEGORY_MARKUP = '~{{Categorias?:([^{}]*)}}~iu';
@@ -84,18 +100,18 @@ final class WikiRenderer
         return $categories;
     }
 
-    public function render(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $templates = []): array
+    public function render(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $templates = [], array $includeStack = []): array
     {
         $biographies = [];
         $source = PageTemplates::renderSource($templates, $biographies) . $source;
-        $rendered = $this->renderDocument($source, $slug, $rawHtml, $pageId, $biographies);
+        $rendered = $this->renderDocument($source, $slug, $rawHtml, $pageId, $biographies, $includeStack);
         $textSource = self::withoutStyles(str_replace(array_keys($biographies), '', $source));
         // Remove macros before rendering so their generated tables and included pages stay out of the index.
         do {
             $textSource = preg_replace('~{{{[^{}]*}}}|{{[^{}]*}}~u', '', $textSource, -1, $removed) ?? $textSource;
         } while ($removed > 0);
         if ($textSource !== $source) {
-            $rendered['text'] = $this->renderDocument($textSource, $slug, $rawHtml)['text'];
+            $rendered['text'] = $this->renderDocument($textSource, $slug, $rawHtml, includeStack: $includeStack)['text'];
         }
         return $rendered;
     }
@@ -105,10 +121,15 @@ final class WikiRenderer
         return preg_replace('~<style\b[^>]*>.*?(?:</style\s*>|$)~is', '', $html) ?? $html;
     }
 
-    private function renderDocument(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $biographies = []): array {
+    private function renderDocument(string $source, string $slug, bool $rawHtml=false, ?int $pageId = null, array $biographies = [], array $includeStack = []): array {
         $source=str_replace(["\r\n","\r"],"\n",$source);
-        $source=$this->includes($source,[Database::id($slug)], $biographies);
-        $meta=['categories'=>[],'links'=>[],'external_links'=>[],'includes'=>[],'templates'=>[],'images'=>[],'videos'=>[],'headings'=>[],'redirect'=>null];
+        $id = Database::id($slug);
+        if (in_array($id, $includeStack, true)) throw new HttpError(422, 'include_cycle', 'Inclusão circular: ' . $slug);
+        $markdown = [];
+        $source=LegacyMarkdownConverter::withoutLegacyTextSize(
+            $this->includes($source,[...$includeStack, $id], $biographies, $markdown)
+        );
+        $meta=['categories'=>[],'links'=>[],'external_links'=>[],'includes'=>[],'templates'=>[],'images'=>[],'image_refs'=>[],'videos'=>[],'headings'=>[],'redirect'=>null];
         $meta['categories'] = self::legacyCategories($source);
         preg_match_all('~{{([^{}]+)}}~u',$source,$templates); $meta['templates']=$templates[1];
         preg_match_all('~{{Video:([^|}]+)~iu',$source,$videos); $meta['videos']=$videos[1];
@@ -206,6 +227,13 @@ final class WikiRenderer
         // Dynamic list macros are links to the new live catalog, never old PHP.
         $html=(new PublicLists($this->db,$this->config))->render($html);
         $text = html_entity_decode(strip_tags(self::withoutStyles($html)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        foreach ($markdown as $token => $included) {
+            $html = str_replace($token, $included['html'], $html);
+            $text = str_replace($token, '', $text);
+            foreach (['links', 'external_links', 'templates', 'images', 'image_refs', 'videos', 'headings'] as $key) {
+                array_push($meta[$key], ...($included[$key] ?? []));
+            }
+        }
         return $meta + ['html' => $html, 'text' => trim(str_replace("\u{00a0}", ' ', $text))];
     }
     private function refreshLinkedMedia(string $html, int $pageId, array &$meta): string

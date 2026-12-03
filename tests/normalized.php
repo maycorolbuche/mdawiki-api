@@ -16,6 +16,9 @@ $db->exec('USE normalized_test');
 $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
+$db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
+$db->exec('ALTER TABLE page_revisions DROP COLUMN source_format');
+
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
 $b = 'data:image/gif;base64,' . base64_encode($gif . "\0");
@@ -338,16 +341,17 @@ check($login->status === 200, 'Login para testar criação falhou.');
 $csrf = $login->body['data']['csrf_token'];
 $draft = $auth->handle('GET', $createSlug . '/editor', [], $origin);
 check($draft->status === 200 && $draft->body['data']['exists'] === false
-    && $draft->body['data']['title'] === 'Novo artigo' && $draft->body['data']['source'] === '', 'Editor novo deve abrir vazio.');
-check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => 'Prévia de artigo'], $csrf)->status === 200
+    && $draft->body['data']['title'] === 'Novo artigo' && $draft->body['data']['source'] === ''
+    && $draft->body['data']['format'] === 'markdown', 'Editor novo deve abrir vazio em Markdown.');
+check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => '**Prévia de artigo**', 'format' => 'markdown'], $csrf)->status === 200
     && $auth->handle('GET', $createSlug, [], $origin)->status === 404, 'Prévia não deve criar artigo.');
-$create = ['title' => 'Novo artigo', 'source' => 'Primeiro conteúdo', 'base_version' => $draft->body['data']['base_version']];
+$create = ['title' => 'Novo artigo', 'source' => '**Primeiro conteúdo**', 'format' => 'markdown', 'base_version' => $draft->body['data']['base_version']];
 $created = $auth->handle('PUT', $createSlug, [], $origin, $create, $csrf);
 check($created->status === 200 && $created->body['data']['slug'] === 'Novo-artigo'
     && $created->body['data']['revision'] === 1, 'Criação deve retornar URL canônica e primeira revisão.');
 check($auth->handle('PUT', $createSlug, [], $origin, $create, $csrf)->status === 409, 'Segundo rascunho não deve sobrescrever a página.');
 $createdPage = $auth->handle('GET', $createSlug, [], $origin);
-check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], 'Primeiro conteúdo'), 'Artigo salvo deve aparecer na leitura.');
+check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], '<strong>Primeiro conteúdo</strong>'), 'Artigo salvo deve aparecer na leitura.');
 
 $imageRoute = '/v1/images/RefreshImage';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
@@ -407,7 +411,13 @@ $missingArticle = '/v1/pages/Teste-Imagem-Ausente';
 $createdMissing = $auth->handle('PUT', $missingArticle, [], $origin,
     ['title' => 'Teste Imagem Ausente', 'source' => '{{Imagem:' . $missingName . '}}', 'base_version' => ''], $csrf);
 check($createdMissing->status === 200, 'O artigo com imagem inexistente deve salvar normalmente.');
-check($auth->handle('GET', '/v1/images/' . $missingName, [], $origin)->status === 404, 'O marcador não deve criar uma imagem no banco.');
+$pendingImage = $auth->handle('GET', '/v1/images/' . $missingName, [], $origin);
+check($pendingImage->status === 200 && $pendingImage->body['data']['url'] === null
+    && in_array('Teste-Imagem-Ausente', array_column($pendingImage->body['data']['pages'], 'slug'), true),
+    'A imagem referenciada sem arquivo deve existir e ficar vinculada ao artigo.');
+check((int) $db->query("SELECT COUNT(*) FROM images i JOIN page_images pi ON pi.image_id = i.id
+    WHERE i.slug = 'Imagem-Nunca-Cadastrada' AND i.file_id IS NULL")->fetchColumn() === 1,
+    'O vínculo deve apontar para o cadastro provisório com file_id nulo.');
 $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], '/assets/img_nao_encontrada.svg'), 'Imagem nunca cadastrada deve renderizar o marcador.');
 $db->prepare('UPDATE pages SET rendered_html = ? WHERE slug = ?')->execute([
@@ -642,7 +652,7 @@ check($restored->status === 200, 'Restauração da revisão com categorias falho
 $updated = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
 check(array_column($updated['categories'], 'title') === ['Categoria Nova'], 'A restauração deve recuperar as categorias da revisão.');
 $omitted = $auth->handle('PUT', $categoryPage, [], $origin, [
-    'title' => $updated['title'], 'source' => 'Texto atualizado',
+    'title' => $updated['title'], 'source' => 'Texto atualizado', 'format' => $updated['format'],
     'base_version' => $updated['base_version'],
 ], $csrf);
 check($omitted->status === 200, 'Salvar apenas o texto deve continuar funcionando.');
@@ -661,12 +671,12 @@ $db->exec("UPDATE page_revisions r JOIN pages p ON p.id = r.page_id
     SET r.category_ids = NULL WHERE p.identifier = 'editor-de-categorias' AND r.revision_number = 1");
 $legacyHistory = $auth->handle('GET', $categoryPage . '/history', [], $origin)->body['data']['revisions'];
 $legacyRevision = array_column($legacyHistory, null, 'id')[1];
-check($legacyRevision['source'] === 'Texto' && $legacyRevision['categories'] === [
+check(MDAWiki\MarkdownRevisionSource::legacySource($legacyRevision['source']) === '{{Categorias:Categoria Histórica}}Texto' && $legacyRevision['categories'] === [
     ['key' => 'categoria-historica', 'title' => 'Categoria Histórica'],
 ], 'O histórico deve separar a marcação de categorias nas revisões legadas.');
 
 $migrationPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'editor-de-categorias'")->fetchColumn();
-$db->prepare('UPDATE pages SET source = ? WHERE id = ?')
+$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?")
     ->execute(["Antes\r\n{{Categorias:Atividades do Acervo}}\r\nDepois{{Categoria:}}", $migrationPageId]);
 $revisionMetadata = "SELECT id, revision_number, created_by, created_at FROM page_revisions
     WHERE page_id = $migrationPageId ORDER BY id";
@@ -760,7 +770,7 @@ $pathfinder = ['template' => 'pathfinder_honor', 'meta' => [
     'is_obsolete' => true, 'color_scheme' => 'HM',
 ]];
 $pathfinderPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-    ['source' => '', 'templates' => [$pathfinder]], $csrf);
+    ['source' => '', 'format' => 'markdown', 'templates' => [$pathfinder]], $csrf);
 $html = $pathfinderPreview->body['data']['html'] ?? '';
 check($pathfinderPreview->status === 200 && str_contains($html, '015')
     && str_contains($html, '#3C2415') && !str_contains($html, '#1E90FF')
@@ -771,7 +781,7 @@ foreach (['area_code' => 'ZZ', 'code' => 'AB', 'level' => '4', 'year' => '26'] a
     $bad = $pathfinder;
     $bad['meta'][$field] = $invalid;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422,
         "Desbravadores deve rejeitar um valor inválido para $field.");
 }
 
@@ -779,7 +789,7 @@ $master = ['template' => 'pathfinder_honor', 'meta' => [
     'area_code' => 'AM', 'code' => 5, 'icon' => 'Sample', 'year' => 2026, 'master' => true,
 ]];
 $masterPreview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-    ['source' => '', 'templates' => [$master]], $csrf);
+    ['source' => '', 'format' => 'markdown', 'templates' => [$master]], $csrf);
 $masterHtml = $masterPreview->body['data']['html'] ?? '';
 check($masterPreview->status === 200 && str_contains($masterHtml, 'ME-005')
     && str_contains($masterHtml, '#101F5B'), 'Mestrado deve usar ME e a paleta da área selecionada.');
@@ -787,27 +797,27 @@ foreach ([0, 1000] as $invalidCode) {
     $bad = $master;
     $bad['meta']['code'] = $invalidCode;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422, 'O código deve ficar entre 1 e 999.');
 }
 
 foreach (['area_code' => 'ZZ', 'code' => 0] as $field => $invalid) {
     $bad = $honorTemplate;
     $bad['meta'][$field] = $invalid;
     check($auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [$bad]], $csrf)->status === 422,
+        ['source' => '', 'format' => 'markdown', 'templates' => [$bad]], $csrf)->status === 422,
         "Aventureiros deve rejeitar um valor inválido para $field.");
 }
 
 foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     $meta = ['area_code' => 'AM', 'icon' => 'Sample', 'color_scheme' => 'AR'];
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
+        ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
     $html = $preview->body['data']['html'] ?? '';
     check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
         'Campos opcionais vazios devem aparecer com hífen.');
     $withoutIcon = array_replace($meta, ['icon' => '']);
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-        ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
+        ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $withoutIcon]]], $csrf);
     $html = $preview->body['data']['html'] ?? '';
     check($preview->status === 200 && str_contains($html, 'templ_especialidade_')
         && substr_count($html, '<img ') === 1, 'Uma especialidade sem ícone deve mostrar apenas o emblema do clube.');
@@ -816,7 +826,7 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
         $withoutArea = array_replace($meta, ['area_code' => '', 'icon' => '', 'is_obsolete' => $obsolete]);
         if ($kind === 'pathfinder_honor') $withoutArea['master'] = true;
         $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
-            ['source' => '', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
+            ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $withoutArea]]], $csrf);
         $html = $preview->body['data']['html'] ?? '';
         check($preview->status === 200 && !str_contains($html, 'templ_especialidade_')
             && str_contains($html, 'Especialidade Descontinuada') === $obsolete,
@@ -941,7 +951,7 @@ check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'ti
 $legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
 $db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
 $db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute(["{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}" . "\r\nHistórico", $legacyPageId]);
+    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki("{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}\r\nHistórico"), $legacyPageId]);
 $migrationDb = new MDAWiki\Database($db);
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
     && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
@@ -955,3 +965,42 @@ check($record['source'] === 'Histórico' && json_decode($record['templates'], tr
 check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
     && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
     'Reexecutar a migração não deve criar revisão.');
+
+$pilotPath = '/v1/pages/Piloto-Markdown';
+$wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
+check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => $wikiSource, 'title' => 'Piloto Markdown',
+    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo wiki para o piloto.');
+// Simulate a database where this article still has wiki revisions to migrate.
+$db->exec("ALTER TABLE page_revisions ADD COLUMN source_format VARCHAR(8) NOT NULL DEFAULT 'markdown'");
+$db->prepare("UPDATE page_revisions SET source = ?, source_format = 'wiki' WHERE slug = ?")
+    ->execute([$wikiSource, 'Piloto-Markdown']);
+$markdownMigration = new MDAWiki\MarkdownMigration($migrationDb, $authConfig);
+check($markdownMigration->run('Piloto-Markdown', false, false, false) === 0, 'O piloto deve passar na simulação.');
+check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'A conversão deve gravar o artigo piloto.');
+$editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'];
+check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
+    'O editor deve ler o novo formato e a fonte convertida.');
+check($db->query("SELECT source_format FROM page_revisions WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'markdown',
+    'Aplicar a conversão ao artigo deve converter também suas revisões.');
+$revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
+check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
+check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
+check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');
+
+$onDemand = MDAWiki\NormalizedPageRepository::forPublicRequests(new MDAWiki\Database($db), $authConfig);
+$pilotId = (int) $db->query("SELECT id FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn();
+$revisionCount = "SELECT COUNT(*) FROM page_revisions WHERE page_id = $pilotId";
+$beforeRefresh = $db->query($revisionCount)->fetchColumn();
+foreach ([null, '2000-01-01 00:00:00'] as $staleAt) {
+    $db->prepare('UPDATE pages SET rebuilt_at = ?, rendered_html = ? WHERE id = ?')
+        ->execute([$staleAt, '<p>HTML antigo</p>', $pilotId]);
+    $fresh = $onDemand->find('Piloto-Markdown');
+    check(str_contains($fresh['html'], 'Primeiro') && !str_contains($fresh['html'], 'HTML antigo'),
+        'Uma leitura deve responder com o HTML atualizado se o rebuild estiver ausente ou antigo.');
+    check($db->query("SELECT rebuilt_at FROM pages WHERE id = $pilotId")->fetchColumn() > '2000-01-01 00:00:00',
+        'O reprocessamento deve gravar rebuilt_at.');
+}
+$db->prepare('UPDATE pages SET rendered_html = ? WHERE id = ?')->execute(['<p>HTML recente</p>', $pilotId]);
+check(str_contains($onDemand->find('Piloto-Markdown')['html'], 'HTML recente')
+    && $db->query($revisionCount)->fetchColumn() === $beforeRefresh,
+    'Um rebuild recente deve ser reaproveitado e a leitura não deve criar revisão.');

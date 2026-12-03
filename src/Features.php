@@ -77,6 +77,8 @@ final class Features
                 $method==='POST' && $path==='/v1/profile/email' => $this->accounts->changeEmail($body),
                 $method==='POST' && $path==='/v1/profile/photo' => $this->photo($body),
                 $method==='POST' && $path==='/v1/media' => $this->upload($body),
+                ($this->config['normalized_editor'] ?? false) && $method === 'GET' && $path === '/v1/image-suggestions'
+                    => $this->imageSuggestions($query),
                 $method==='GET' && $path==='/v1/search' => $this->search($query),
                 $method==='GET' && $path==='/v1/catalog' => $this->catalog($query),
                 $method==='GET' && $path==='/v1/statistics' => $this->statistics(),
@@ -99,7 +101,7 @@ final class Features
     private function view(string $slug): array {
         $slug=$this->slug($slug);$user=$this->accounts->current(true);
         if ($this->config['normalized_read_only'] ?? false) {
-            $repo = new NormalizedPageRepository($this->db, (int) $this->config['public_max_level'], $this->config['media_public_url'], $this->config['frontend_url']);
+            $repo = NormalizedPageRepository::forPublicRequests($this->db, $this->config);
             $row = $repo->find($slug);
             if ($row === null) throw new HttpError(404, 'not_found', 'Página não encontrada.');
             return (new Application(static fn () => $repo, $this->config))->present($row) + ['is_public' => true];
@@ -118,7 +120,8 @@ final class Features
             $pages = $this->normalizedPages();
             return match ([$method, $action]) {
                 ['GET', 'editor'] => $pages->editor($slug),
-                ['GET', 'history'] => $pages->history($slug, $this->integer($query['before'] ?? PHP_INT_MAX, 1, PHP_INT_MAX)),
+                ['GET', 'history'] => $pages->history($slug, $this->integer($query['before'] ?? PHP_INT_MAX, 1, PHP_INT_MAX),
+                    isset($query['revision']) ? $this->integer($query['revision'], 1, PHP_INT_MAX) : null),
                 ['POST', 'preview'] => $pages->preview($slug, $body),
                 ['POST', 'restore'] => $pages->save($slug, $body, $this->integer($body['revision'] ?? 0, 1, PHP_INT_MAX)),
                 ['POST', 'rebuild'] => $pages->save($slug, [], rebuild: true),
@@ -140,6 +143,18 @@ final class Features
     private function integer(mixed $value,int $min,int $max): int { $n=filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>$min,'max_range'=>$max]]);if ($n===false) throw new HttpError(422,'invalid_pagination','Paginação inválida.');return $n; }
     private function bounds(array $q): array {return [$this->integer($q['limit'] ?? 50,1,100),$this->integer($q['offset'] ?? 0,0,1000000)];}
     private function publicFilter(string $alias='p'): string {return "$alias.BUSCA = 'S' AND COALESCE($alias.NIVEL,1) <= ".(int)$this->config['public_max_level']." AND $alias.IDENT NOT LIKE 'page@%'";}
+    private function imageSuggestions(array $query): array
+    {
+        $this->accounts->current(true);
+        $term = $query['q'] ?? '';
+        if (!is_string($term) || mb_strlen($term) > 100) throw new HttpError(422, 'invalid_search', 'Busca inválida.');
+        if (mb_strlen(trim($term)) < 2) return ['items' => []];
+        $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($term)) . '%';
+        return ['items' => $this->db->rows("SELECT slug, COALESCE(title, slug) AS title FROM images
+            WHERE access_level_id <= ? AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!')
+            ORDER BY title, id LIMIT 8", [(int) $this->config['public_max_level'], $like, $like])];
+    }
+
     private function search(array $q): array {
         [$limit,$offset]=$this->bounds($q);$term=$q['q'] ?? '';
         if (!is_string($term) || mb_strlen($term)>100) throw new HttpError(422,'invalid_search','Busca inválida.');
