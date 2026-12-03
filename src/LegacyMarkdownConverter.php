@@ -62,6 +62,8 @@ final class LegacyMarkdownConverter
                 return "\n\n" . $token . "\n\n";
             }, $source);
         $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
+        $source = preg_replace("/^;([^:\n]+)$/m", "\n'''$1'''\n", $source);
+        $source = preg_replace('/^:\h*(\S.*)$/m', "\n$1\n", $source);
         // Keep a prose introduction inside the active requirement when it precedes a third-level list.
         $source = preg_replace_callback(
             '/^([#@%*][^\n]*)\n(\h*(?![#@%*=]|\[\[[#@%]=|---\h*$|' . $prefix . ')\S[^\n]*)\n'

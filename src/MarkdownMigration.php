@@ -77,7 +77,9 @@ final class MarkdownMigration
         $after = $this->renderer->renderMarkdown($markdown, $row['slug'], $templates);
         // Compare the common body: notes are removed and references become searchable Markdown.
         $body = LegacyMarkdownConverter::withoutEditorialTemplates($source);
-        $before = $this->renderer->render($body, $row['slug'], templates: $templates);
+        // The legacy renderer drops the last character of a definition term without a colon.
+        $legacyBody = preg_replace('~\[codigo\].*?\[/codigo\](*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|^;[^:\r\n]+(?=\r?$)~imsu', '$0:', $body);
+        $before = $this->renderer->render($legacyBody, $row['slug'], templates: $templates);
         if ($body !== $source) {
             $after = $this->renderer->renderMarkdown($this->converter->convert($body), $row['slug'], $templates);
         }
