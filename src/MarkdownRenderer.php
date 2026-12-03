@@ -82,7 +82,7 @@ final class MarkdownRenderer
             }
             // Protect wiki attributes from Markdown emphasis without rewriting code spans.
             return preg_replace_callback(
-                '/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado)\}/u',
+                '/(`+)(.*?)\1|\{(align|width|height|caption|link|cor|tamanho)=([^{}]+)\}|\{(sub|sup|sublinhado|quebra)\}/u',
                 static fn(array $m): string => $m[0][0] === '`' ? $m[0]
                     : $stash('attribute', substr($m[0], 1, -1)),
                 $line
@@ -212,7 +212,8 @@ final class MarkdownRenderer
         $html = $this->inlineAttributes($html, $operations, $prefix);
         $html = preg_replace_callback('/' . $prefix . '\d+x/', static function (array $match) use ($operations): string {
             [$kind, $value] = $operations[$match[0]];
-            return $kind === 'attribute' ? WikiRenderer::e('{' . $value . '}') : '';
+            if ($kind !== 'attribute') return '';
+            return $value === 'quebra' ? '<br>' : WikiRenderer::e('{' . $value . '}');
         }, $html);
         $cards = $templates === [] ? null : $this->wiki->render('', $slug, templates: $templates);
         $this->merge($meta, $cards, true);
