@@ -341,16 +341,17 @@ check($login->status === 200, 'Login para testar criação falhou.');
 $csrf = $login->body['data']['csrf_token'];
 $draft = $auth->handle('GET', $createSlug . '/editor', [], $origin);
 check($draft->status === 200 && $draft->body['data']['exists'] === false
-    && $draft->body['data']['title'] === 'Novo artigo' && $draft->body['data']['source'] === '', 'Editor novo deve abrir vazio.');
-check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => 'Prévia de artigo'], $csrf)->status === 200
+    && $draft->body['data']['title'] === 'Novo artigo' && $draft->body['data']['source'] === ''
+    && $draft->body['data']['format'] === 'markdown', 'Editor novo deve abrir vazio em Markdown.');
+check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => '**Prévia de artigo**', 'format' => 'markdown'], $csrf)->status === 200
     && $auth->handle('GET', $createSlug, [], $origin)->status === 404, 'Prévia não deve criar artigo.');
-$create = ['title' => 'Novo artigo', 'source' => 'Primeiro conteúdo', 'base_version' => $draft->body['data']['base_version']];
+$create = ['title' => 'Novo artigo', 'source' => '**Primeiro conteúdo**', 'format' => 'markdown', 'base_version' => $draft->body['data']['base_version']];
 $created = $auth->handle('PUT', $createSlug, [], $origin, $create, $csrf);
 check($created->status === 200 && $created->body['data']['slug'] === 'Novo-artigo'
     && $created->body['data']['revision'] === 1, 'Criação deve retornar URL canônica e primeira revisão.');
 check($auth->handle('PUT', $createSlug, [], $origin, $create, $csrf)->status === 409, 'Segundo rascunho não deve sobrescrever a página.');
 $createdPage = $auth->handle('GET', $createSlug, [], $origin);
-check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], 'Primeiro conteúdo'), 'Artigo salvo deve aparecer na leitura.');
+check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], '<strong>Primeiro conteúdo</strong>'), 'Artigo salvo deve aparecer na leitura.');
 
 $imageRoute = '/v1/images/RefreshImage';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
