@@ -81,7 +81,7 @@ final class MarkdownRenderer
         $meta = ['markdown'=>true, 'categories'=>[], 'links'=>[], 'external_links'=>[], 'includes'=>[], 'templates'=>[],
             'images'=>[], 'image_refs'=>[], 'videos'=>[], 'headings'=>[], 'redirect'=>null];
         $chunks = [];
-        foreach (iterator_to_array($xpath->query('.//li/descendant::text()[1]', $root)) as $text) {
+        foreach (iterator_to_array($xpath->query('.//li/descendant::text()[normalize-space()][1]', $root)) as $text) {
             if (!preg_match('/^' . $prefix . '\d+x/', $text->data, $m)) continue;
             [$kind, $start] = $operations[$m[0]];
             $li = $text->parentNode;
