@@ -68,6 +68,14 @@ check($converted === "1. Atividades:\n   a. Dirigir o ministério\n   - Apresent
 $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(preg_match('~<ol type="a" start="2">\s*<li>Executar os requisitos abaixo:\s*<ol type="I" start="1">\s*<li>Primeiro\s*<ul>\s*<li>Apresentação oral</li>~u', $rendered['html']) === 1,
     'A lista romana deve ficar no item b e seus marcadores no item romano correspondente.');
+$converted = $converter->convert("#Introdução\n#2. Resolver:\n#@(x + y{{Sup}}2{{/Sup}}){{Sup}}3{{/Sup}}\n#%a{{Sub}}1{{/Sub}}");
+check(str_contains($converted, "2. 2\\. Resolver:"), 'A numeração no texto do item deve permanecer literal.');
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(str_contains($rendered['html'], '<li>2. Resolver:')
+    && str_contains($rendered['html'], '(x + y<sup>2</sup>)<sup>3</sup>')
+    && str_contains($rendered['html'], 'a<sub>1</sub>')
+    && !str_contains($rendered['text'], '[2]') && str_contains($rendered['text'], '(x + y2)3'),
+    'Expoentes e índices dentro de listas devem ser renderizados e indexados sem a marcação.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
