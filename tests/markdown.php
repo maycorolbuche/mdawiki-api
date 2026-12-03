@@ -105,6 +105,10 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(str_contains($rendered['html'], '<strong>Joel:</strong> 2:12-31')
     && trim($rendered['text']) === 'Joel: 2:12-31',
     'A referência deve conservar o negrito e entrar no índice sem asteriscos.');
+check($converter->convert('{{Imagem:Divisas de Classes|alinhamento=right|Divisas de Classes}}') ===
+    "![Divisas de Classes](/i/Divisas-de-Classes){align=right}\n", 'O nome posicional repetido deve ser aceito.');
+check($converter->convert('{{Imagem:Nome anterior|largura=100|Nome final}}') ===
+    "![Nome final](/i/Nome-final){width=100}\n", 'O último nome posicional deve definir a imagem, como no legado.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
