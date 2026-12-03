@@ -163,6 +163,12 @@ check(array_column($before['image_refs'], 'name') !== array_column($after['image
 $after['image_refs'][] = $after['image_refs'][0];
 check($differences->invoke($migration, $before, $after) === ['imagens'],
     'A validação deve continuar detectando diferenças na quantidade de imagens.');
+$converted = $converter->convert("{|class=\"tabela-imgs\"\n|!class=\"backg1\"!-\n|{{Imagem:Foto}}\n|!class=\"backg2\"!-\n|Legenda\n|}{|class=\"tabela-dados\"\n|Título\n|!!-\n|*Primeira linha\n#Segunda linha\n|}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(substr_count($rendered['html'], '<table>') === 2 && count($rendered['image_refs']) === 1
+    && str_contains($rendered['html'], '<td>Legenda</td>')
+    && str_contains($rendered['html'], 'Primeira linha <br> Segunda linha'),
+    'Tabelas consecutivas devem preservar a imagem, sua legenda e as quebras dentro da célula.');
 $honor = [[
     'template' => 'pathfinder_honor',
     'meta' => ['area_code' => 'AA', 'code' => '10', 'level' => '1', 'year' => '1938',

@@ -52,7 +52,7 @@ final class LegacyMarkdownConverter
                 return "\n\n" . $protect($directive) . "\n\n";
             }, $source);
         $tables = [];
-        $source = preg_replace_callback('/(?:(^\h*\{\|(.*?)\|\}\h*$)|\{\|(.*?)\|\})/msu',
+        $source = preg_replace_callback('/(?:(^\h*\{\|([^|]*(?:\|(?!\})[^|]*)*)\|\}\h*$)|\{\|([^|]*(?:\|(?!\})[^|]*)*)\|\})/msu',
             function (array $m) use ($protect, &$tables, &$tokens): string {
                 $token = $protect($this->table($m[3] ?? $m[2], $tokens));
                 if ($m[1] !== '') {
@@ -78,6 +78,7 @@ final class LegacyMarkdownConverter
             static fn (array $m): string => '*' . trim($m[1]) . "\n" . preg_replace('/^[#@%*]/m', '*', $m[2]),
             $source
         );
+        $source = preg_replace('/^---(?=[^\s-])/m', "---\n\n", $source);
         $counters = [];
         $previous = '';
         $result = [];
@@ -244,8 +245,10 @@ final class LegacyMarkdownConverter
             $offset = isset($m[4]) ? 4 : 1;
             return $m[$offset] . str_replace('*', '\\*', $m[$offset + 1]) . $m[$offset + 2];
         }, $value);
-        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''(?<=\p{P}''')(?=[\p{L}\p{N}])/u", '$1**$2**$3 ', $value);
-        $value = preg_replace("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''/u", '$1**$2**$3', $value);
+        $value = preg_replace_callback("/'''(\h*)(\S(?:.*?\S)?)(\h*)'''([\p{L}\p{N}]?)/u", static function (array $m): string {
+            $space = $m[4] !== '' && $m[3] === '' && preg_match('/\p{P}$/u', $m[2]) ? ' ' : '';
+            return $m[1] . '**' . $m[2] . '**' . $m[3] . $space . $m[4];
+        }, $value);
         $value = preg_replace("/''(\h*)(\S(?:.*?\S)?)(\h*)''/u", '$1*$2*$3', $value);
         $value = preg_replace('/__(.+?)__/u', '[$1]{sublinhado}', $value);
         $value = preg_replace('/\{\{(Sup|Sub)\}\}(.+?)\{\{\/\1\}\}/iu', '[$2]{$1}', $value);
@@ -314,11 +317,14 @@ final class LegacyMarkdownConverter
 
     private function table(string $table, array $tokens): string
     {
-        if (stripos($table, 'tabela-imgs') !== false || preg_match('/^\|![^!\n]+!/m', $table)) {
+        if (preg_match('/^\|!(?!class="backg[12]"!-)[^!\n]+!/m', $table)) {
             throw new \RuntimeException('Tabela de imagens ou com estilo próprio requer conferência do layout.');
         }
-        $rows = preg_split('/^\|(?:![^!\n]*!)?-\h*$/m', $table);
-        $options = trim(array_shift($rows));
+        [$options, $body] = array_pad(explode("\n", $table, 2), 2, '');
+        $options = trim($options);
+        $rows = preg_split('/^\|(?:![^!\n]*!)?-\h*$/m', $body, -1, PREG_SPLIT_NO_EMPTY);
+        $rows = array_values(array_filter($rows, static fn (string $row): bool => trim($row) !== ''));
+        if ($rows === []) return '';
         if ($options !== '' && !preg_match('/^class="tabela-(?:artigo|dados|imgs)"(?:\s+style="width:\s*100%;")?$/iD', $options)) {
             throw new \RuntimeException('Tabela com opções que exigem revisão.');
         }
@@ -326,7 +332,7 @@ final class LegacyMarkdownConverter
         foreach ($rows as $row) {
             $columns = preg_split('/^\|/m', trim($row));
             if (trim(array_shift($columns)) !== '' || $columns === []) throw new \RuntimeException('Tabela fora do padrão de linhas.');
-            $cells[] = array_map(static fn (string $cell): string => trim($cell), $columns);
+            $cells[] = array_map(static fn (string $cell): string => trim(preg_replace('/^---(?!-)\h*/m', '', $cell)), $columns);
         }
         $width = count($cells[0] ?? []);
         if (!$width || count(array_filter($cells, static fn (array $row): bool => count($row) !== $width))) {
@@ -336,7 +342,9 @@ final class LegacyMarkdownConverter
         return implode("\n", array_map(function (array $row) use ($tokens): string {
             $cells = array_map(function (string $cell) use ($tokens): string {
                 // A GFM table row must occupy one source line.
-                $cell = $this->inline(preg_replace('/\h*\n\h*/', ' ', $cell));
+                $cell = preg_replace('/\n\h*[#@%*]+\h*(?=\S)/', ' {quebra} ', "\n" . $cell);
+                $cell = preg_replace('/^\h*\{quebra\}\h*/', '', $cell);
+                $cell = $this->inline(preg_replace('/\h*\n\h*/', ' ', trim($cell)));
                 $cell = strtr($cell, $tokens);
                 return str_replace(["\\\n", "\n", '|'], [' ', ' ', '\\|'], $cell);
             }, $row);
