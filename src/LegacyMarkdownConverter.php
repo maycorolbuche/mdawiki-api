@@ -260,11 +260,17 @@ final class LegacyMarkdownConverter
     {
         $items = preg_split('/\[\[[^\]]+\]\](*SKIP)(*F)|\|/u', $value);
         $name = trim(array_shift($items));
-        $result = '![' . str_replace(['[', ']'], ['\\[', '\\]'], $name) . '](' . $this->destination('imagem@' . $name) . ')';
+        $attributes = '';
         foreach ($items as $item) {
-            [$key, $option] = array_pad(explode('=', trim($item), 2), 2, '');
+            $item = trim($item);
+            if (!str_contains($item, '=')) {
+                // In the legacy template, the last positional image name wins.
+                if ($item !== '') $name = $item;
+                continue;
+            }
+            [$key, $option] = explode('=', $item, 2);
             $key = Database::id($key);
-            $result .= match ($key) {
+            $attributes .= match ($key) {
                 'alinhamento' => '{align=' . strtolower(trim($option)) . '}',
                 'largura' => '{width=' . trim($option) . '}',
                 'altura' => '{height=' . trim($option) . '}',
@@ -273,7 +279,7 @@ final class LegacyMarkdownConverter
                 default => throw new \RuntimeException('Opção de imagem sem conversão: ' . $key),
             };
         }
-        return $result;
+        return '![' . str_replace(['[', ']'], ['\\[', '\\]'], $name) . '](' . $this->destination('imagem@' . $name) . ')' . $attributes;
     }
 
     private function include(string $value): string
