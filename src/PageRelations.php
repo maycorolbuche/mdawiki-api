@@ -93,8 +93,9 @@ final class PageRelations
         $refs = $rendered['image_refs'] ?? [];
         $urls = array_fill_keys(array_map(static fn (array $ref) => (string) parse_url($ref['url'], PHP_URL_PATH), $refs), true);
         $position = 0;
+        $images = new NormalizedImages($this->db, []);
         foreach ($refs as $ref) {
-            $id = $ref['image_id'] ?? null;
+            $id = $ref['image_id'] ?? $images->ensureReference($ref['name'] ?? '');
             if ($id !== null) {
                 $this->db->run('INSERT INTO page_images (page_id, image_id, position, is_template) VALUES (?, ?, ?, ?)',
                     [$pageId, $id, ++$position, (int) ($ref['template'] === 'S')]);

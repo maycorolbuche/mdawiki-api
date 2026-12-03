@@ -89,7 +89,7 @@ final class MarkdownMigration
         $sets = [
             'tópicos' => ['headings', static fn (array $row) => [$row['id'], $row['level']]],
             'links internos' => ['links', static fn (array $row) => [PageSlugs::fromTitle($row['slug'], '')[1], Database::id($row['hash'])]],
-            'imagens' => ['image_refs', static fn (array $row) => [$row['image_id'] ?? Database::id($row['name']), $row['template']]],
+            'imagens' => ['image_refs', static fn (array $row) => [$row['image_id'] ?? PageSlugs::fromTitle($row['name'], '')[1], $row['template']]],
             'vídeos' => ['videos', static fn (string $url) => $url],
         ];
         foreach ($sets as $label => [$key, $map]) {
