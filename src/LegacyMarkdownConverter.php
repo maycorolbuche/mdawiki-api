@@ -54,6 +54,11 @@ final class LegacyMarkdownConverter
         $source = preg_replace_callback('/\{\|(.*?)\|\}/su', fn (array $m): string =>
             "\n\n" . $protect($this->table($m[1])) . "\n\n", $source);
         $source = preg_replace("/^;((?:\[\[[^\]\n]+\]\]|[^:\n])+):\h*(.*)$/m", "*'''$1''' $2", $source);
+        $source = preg_replace_callback(
+            '/^(\h*(?![#@%*=]|\[\[[#@%]=)[^\s\n][^\n]*:\h*)\n(?:\h*\n)*(#@(?![#@%*])[^\n]*(?:\n#@(?![#@%*])[^\n]*)*)/mu',
+            static fn (array $m): string => '*' . trim($m[1]) . "\n" . preg_replace('/^#@/m', '*@', $m[2]),
+            $source
+        );
         $counters = [];
         $previous = '';
         $result = [];
