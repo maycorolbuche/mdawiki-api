@@ -128,6 +128,11 @@ check(preg_match('~<em>Primeiro verso<br>\s*Segundo verso\.</em>~u', $rendered['
     && preg_match('~<em>Terceiro verso<br>\s*Quarto verso\.</em>~u', $rendered['html']) === 1
     && !str_contains($rendered['text'], "''"),
     'O itálico deve envolver cada estrofe e preservar a quebra entre versos.');
+$converted = $converter->convert("{{Centro}}''Primeira linha\nFim da primeira estrofe.\n\nSegunda estrofe\nÚltima linha.''{{/Centro}}");
+$rendered = $wiki->renderMarkdown($converted, 'Teste');
+check(preg_match('~<p><em>Primeira linha<br>\s*Fim da primeira estrofe\.</em></p>\s*<p><em>Segunda estrofe<br>\s*Última linha\.</em></p>~u', $rendered['html']) === 1
+    && !str_contains($rendered['text'], "''"),
+    'A ênfase wiki que abrange duas estrofes deve ser reaberta no segundo parágrafo.');
 $markup = "| Ano | Fato |\n| --- | --- |\n| 2026 | Exemplo |\n\n```text\na. exemplo\n::incluir[/Alvo]\n```";
 $rendered = $wiki->renderMarkdown($markup, 'Teste');
 check(str_contains($rendered['html'], '<table>') && $rendered['includes'] === [] && str_contains($rendered['html'], 'a. exemplo'),
