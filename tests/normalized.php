@@ -52,6 +52,22 @@ $db->exec('INSERT INTO page_media (page_id, image_id, position, is_template) VAL
 $db->exec(file_get_contents(__DIR__ . '/../migrations/005_rename_page_media_to_page_images.sql'));
 check((int) $db->query('SELECT position FROM page_images WHERE page_id = 1 AND image_id = 1 AND is_template = 1')->fetchColumn() === 7,
     'Renomear a tabela deve preservar os vínculos, suas posições e a marcação de template.');
+check($db->query("SHOW TABLES WHERE Tables_in_normalized_test = 'page_markup_index'")->fetchColumn() === false,
+    'Uma instalação nova não deve criar o índice legado.');
+$db->exec("CREATE TABLE page_markup_index (
+    page_id BIGINT UNSIGNED NOT NULL,
+    template_key VARCHAR(250),
+    FOREIGN KEY (page_id) REFERENCES pages (id)
+) ENGINE=InnoDB");
+$db->exec("INSERT INTO page_markup_index (page_id, template_key) VALUES (1, 'imagem:sample')");
+$dropMarkupIndex = file_get_contents(__DIR__ . '/../migrations/010_drop_page_markup_index.sql');
+$db->exec($dropMarkupIndex);
+$db->exec($dropMarkupIndex);
+check($db->query("SHOW TABLES WHERE Tables_in_normalized_test = 'page_markup_index'")->fetchColumn() === false,
+    'A migration deve remover a tabela antiga e permitir reexecução.');
+check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && (int) $db->query('SELECT COUNT(*) FROM page_images WHERE page_id = 1 AND image_id = 1')->fetchColumn() === 1,
+    'Remover o índice legado deve preservar a página e o vínculo de imagem.');
 $db->exec('DELETE FROM page_images WHERE page_id = 1 AND image_id = 1');
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');
@@ -224,8 +240,6 @@ foreach (['page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() > 0,
         "Salvamento não preencheu $table.");
 }
-check((int) $db->query("SELECT COUNT(*) FROM page_markup_index WHERE page_id = $articleId")->fetchColumn() === 0,
-    'O salvamento não deve preencher o índice de marcação legado.');
 $db->exec("DELETE FROM page_categories WHERE page_id = $articleId");
 $db->exec("UPDATE pages SET rendered_html = 'desatualizado' WHERE id = $articleId");
 $db->exec("INSERT INTO page_rebuild_queue (page_id) VALUES ($articleId)");

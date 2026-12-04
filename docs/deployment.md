@@ -43,7 +43,7 @@ A saída informa o progresso e identifica as páginas com falha. O comando conti
 
 ### Templates estruturados
 
-Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration preserva o índice anterior em `page_markup_index`. O processamento de páginas deixou de preencher esse índice e o upload de imagens usa os vínculos em `page_images`. A tabela antiga permanece nesta etapa, com limpeza das linhas vinculadas apenas na exclusão de páginas, conforme exige a chave estrangeira. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
+Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration preserva o índice anterior em `page_markup_index`. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
 
 A migration altera apenas a estrutura. Os códigos legados presentes em páginas e revisões continuam no texto e continuam sendo renderizados. A conversão do acervo será tratada em uma etapa própria. Desambiguação, Mais Links, Referências e os demais templates seguem o fluxo legado.
 
@@ -67,6 +67,10 @@ Em uma base existente, pause o tráfego e as rotinas da API, aplique
 [`005_rename_page_media_to_page_images.sql`](../migrations/005_rename_page_media_to_page_images.sql)
 uma vez na base normalizada e publique a versão que usa `page_images` antes
 de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrangeiras.
+
+### Remover o índice de marcação legado
+
+Em bases existentes, faça backup e publique primeiro a versão da API que removeu o acesso a `page_markup_index` na exclusão de páginas. Depois de substituir todas as instâncias antigas da API, aplique [a migration 010](../migrations/010_drop_page_markup_index.sql) no banco. Para voltar a uma versão da API que ainda acessa essa tabela, restaure-a a partir do backup antes de voltar a versão. Instalações novas já usam o schema sem essa tabela.
 
 ## Piloto do editor Markdown
 
