@@ -184,14 +184,7 @@ final class NormalizedPageRepository implements PageRepository
             'videos' => "SELECT v.id, p.slug, COALESCE(p.title, p.slug) AS title, v.url
                 FROM page_videos v JOIN pages p ON p.id = v.page_id
                 WHERE $public AND v.url IS NOT NULL AND v.url <> '' AND v.error_message IS NULL",
-            'links_inexistentes' => "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,
-                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title,
-                    MIN(CASE WHEN REPLACE(REPLACE(TRIM(m.link_text), ' ', '-'), '_', '-') = SUBSTRING(m.href, 2) COLLATE utf8mb4_unicode_ci
-                        THEN m.link_text END) AS slug_title
-                FROM page_missing_links m JOIN pages p ON p.id = m.page_id
-                WHERE $public AND NOT EXISTS (
-                    SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
-                ) GROUP BY m.href",
+            'links_inexistentes' => $this->missingPagesQuery($public),
             default => throw new HttpError(404, 'catalog_not_found', 'Lista não encontrada.'),
         };
         if (in_array($type, ['imagens', 'imagens_inexistentes'], true)) {
@@ -199,20 +192,7 @@ final class NormalizedPageRepository implements PageRepository
         }
         $rows = $this->db->rows($sql . ' ORDER BY title, id LIMIT ? OFFSET ?', [...$params, $limit + 1, $offset]);
         $items = array_slice($rows, 0, $limit);
-        if ($type === 'links_inexistentes') {
-            foreach ($items as &$item) {
-                if ($item['slug_title'] !== null) {
-                    try {
-                        [$slug, $identifier] = PageSlugs::fromTitle($item['slug_title'], $item['slug']);
-                        if ('/' . $identifier === $item['id']) $item['slug'] = $slug;
-                    } catch (\RuntimeException) {
-                        // Keep the stored address when a legacy entry cannot be normalized.
-                    }
-                }
-                unset($item['slug_title']);
-            }
-            unset($item);
-        }
+        if ($type === 'links_inexistentes') $items = self::withMissingPageSlugs($items);
         if ($type === 'imagens') {
             foreach ($items as &$item) {
                 $meta = json_decode($item['meta'], true) ?? [];
@@ -227,6 +207,57 @@ final class NormalizedPageRepository implements PageRepository
         }
         return ['type' => $type, 'items' => $items,
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
+    }
+
+    private function missingPagesQuery(string $sourceFilter = '', bool $withCount = false): string
+    {
+        $sourceFilter = $sourceFilter === '' ? '' : $sourceFilter . ' AND ';
+        $count = $withCount ? ' COUNT(*) AS reference_count,' : '';
+        return "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,$count
+                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title,
+                    MIN(CASE WHEN REPLACE(REPLACE(TRIM(m.link_text), ' ', '-'), '_', '-') = SUBSTRING(m.href, 2) COLLATE utf8mb4_unicode_ci
+                        THEN m.link_text END) AS slug_title
+                FROM page_missing_links m JOIN pages p ON p.id = m.page_id
+                WHERE {$sourceFilter}NOT EXISTS (
+                    SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
+                ) GROUP BY m.href";
+    }
+
+    private static function withMissingPageSlugs(array $items): array
+    {
+        foreach ($items as &$item) {
+            if ($item['slug_title'] !== null) {
+                try {
+                    [$slug, $identifier] = PageSlugs::fromTitle($item['slug_title'], $item['slug']);
+                    if ('/' . $identifier === $item['id']) $item['slug'] = $slug;
+                } catch (\RuntimeException) {
+                    // Keep the stored address when a legacy entry cannot be normalized.
+                }
+            }
+            unset($item['slug_title']);
+        }
+        unset($item);
+        return $items;
+    }
+
+    public function adminMissingPages(array $query): array
+    {
+        $pageSize = 30;
+        $page = max(1, (int) (filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
+        $direction = ($query['order'] ?? null) === 'asc' ? 'ASC' : 'DESC';
+        $search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 250) : '';
+        $from = ' FROM (' . $this->missingPagesQuery(withCount: true) . ') missing';
+        $params = [];
+        if ($search !== '') {
+            $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $from .= " WHERE title LIKE ? ESCAPE '!' OR slug COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'";
+            $params = [$pattern, $pattern];
+        }
+        $total = (int) $this->db->one('SELECT COUNT(*) AS total' . $from, $params)['total'];
+        $page = min($page, max(1, (int) ceil($total / $pageSize)));
+        $rows = $this->db->rows('SELECT *' . $from . " ORDER BY reference_count $direction, title, id LIMIT ? OFFSET ?",
+            [...$params, $pageSize, ($page - 1) * $pageSize]);
+        return ['items' => self::withMissingPageSlugs($rows), 'total' => $total, 'page' => $page, 'page_size' => $pageSize];
     }
 
     public function statistics(): array

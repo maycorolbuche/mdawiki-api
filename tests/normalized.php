@@ -536,6 +536,9 @@ check((int) $db->query("SELECT COUNT(*) FROM page_links l JOIN pages p ON p.id =
     'Os vínculos pendentes devem migrar para page_links.');
 
 $adminRoute = '/v1/admin/pages';
+$missingPagesRoute = '/v1/admin/non-existent-pages';
+check($auth->handle('GET', $missingPagesRoute, [], $origin)->status === 403,
+    'O catálogo administrativo de páginas inexistentes exige acesso de administrador.');
 $destinationId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'destino-ausente'")->fetchColumn();
 check($auth->handle('GET', $adminRoute, [], $origin)->status === 403, 'Admin pages must reject non-admin accounts.');
 $db->prepare("UPDATE users SET role = 'admin' WHERE id = ?")->execute([$secondLogin->body['data']['user']['ID']]);
@@ -553,6 +556,16 @@ check((int) $db->query("SELECT COUNT(*) FROM pages WHERE id = $destinationId")->
     'Hard deletion must remove the page and its revisions.');
 check((int) $db->query("SELECT COUNT(*) FROM page_missing_links WHERE href = '/destino-ausente'")->fetchColumn() === 2,
     'Links from surviving pages must retain their missing destination.');
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text)
+    SELECT id, '/destino-ausente-secundario', 3, 'Destino ausente secundário'
+    FROM pages WHERE identifier = 'origem-dos-links'");
+foreach (['desc' => [2, 1], 'asc' => [1, 2]] as $order => $counts) {
+    $missingPages = $auth->handle('GET', $missingPagesRoute, ['q' => 'destino-ausente', 'order' => $order], $origin);
+    check($missingPages->status === 200 && $missingPages->body['data']['total'] === 2
+        && array_map('intval', array_column($missingPages->body['data']['items'], 'reference_count')) === $counts,
+        'O catálogo administrativo deve agrupar e ordenar as ocorrências por destino.');
+}
+
 
 $group = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
     'name' => 'Líder', 'terms' => ['Especialidade', 'especialidáde', 'LD1'],
