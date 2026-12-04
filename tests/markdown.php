@@ -224,8 +224,9 @@ $rendered = $wiki->renderMarkdown('Texto.', 'Pessoa', $person);
 check(str_contains($rendered['html'], '2024 – atual')
     && str_contains($rendered['html'], 'link_nok text-danger')
     && str_contains($rendered['html'], 'Ministério</a>')
-    && str_contains($rendered['html'], 'style="width:100%;"')
+    && str_contains($rendered['html'], 'style="width:100%;max-width:100%;height:auto"')
     && $rendered['image_refs'][0]['name'] === 'Pessoa'
+    && str_contains($rendered["html"], MDAWiki\Media::MISSING_IMAGE)
     && $rendered['text'] === 'Texto.',
     'A ficha deve resolver foto e cargos sem regras wiki, mantendo o corpo como texto indexado.');
 $db->pdo->exec('ALTER TABLE retired_wiki_rules RENAME TO wiki_markup_rules');

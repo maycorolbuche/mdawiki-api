@@ -227,7 +227,7 @@ final class MarkdownRenderer
                     'template' => $template ? 'S' : 'N'];
                 $cardMeta['templates'][] = 'Imagem:' . $name;
                 $href = '/i/' . rawurlencode($file['slug'] ?? $name);
-                $size = $width === '100%' ? ' style="width:100%;"' : ' width="' . $width . '"';
+                $size = $width === '100%' ? ' style="width:100%;max-width:100%;height:auto"' : ' width="' . $width . '"';
                 return '<a href="' . WikiRenderer::e($href) . '"><img src="' . WikiRenderer::e($url) . '" alt="'
                     . WikiRenderer::e($name) . '"' . $size . '></a>';
             },
