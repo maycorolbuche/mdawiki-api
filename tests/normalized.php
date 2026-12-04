@@ -441,7 +441,7 @@ foreach ($linkedArticles as $name => $source) {
 $missingName = 'Imagem-Nunca-Cadastrada';
 $missingArticle = '/v1/pages/Teste-Imagem-Ausente';
 $createdMissing = $auth->handle('PUT', $missingArticle, [], $origin,
-    ['title' => 'Teste Imagem Ausente', 'source' => '{{Imagem:' . $missingName . '}}', 'base_version' => ''], $csrf);
+    ['title' => 'Teste Imagem Ausente', 'source' => '![Imagem](/i/' . $missingName . ')', 'format' => 'markdown', 'base_version' => ''], $csrf);
 check($createdMissing->status === 200, 'O artigo com imagem inexistente deve salvar normalmente.');
 $pendingImage = $auth->handle('GET', '/v1/images/' . $missingName, [], $origin);
 check($pendingImage->status === 200 && $pendingImage->body['data']['url'] === null
@@ -459,6 +459,20 @@ $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], '/assets/img_nao_encontrada.svg') && !str_contains($article['html'], 'img_nao_encontrada.png'),
     'O artigo processado anteriormente deve trocar o marcador antigo na leitura.');
 
+$includeSlug = 'Teste-Inclusao-Imagem-Ausente';
+foreach ([
+    $includeSlug => ['source' => '::incluir[/Teste-Imagem-Ausente]'],
+    $missingName => ['source' => 'Biografia de teste', 'templates' => [['template' => 'person', 'meta' => []]]],
+] as $name => $payload) {
+    $created = $auth->handle('PUT', '/v1/pages/' . $name, [], $origin,
+        $payload + ['title' => $name, 'format' => 'markdown', 'base_version' => ''], $csrf);
+    check($created->status === 200, 'Não foi possível criar a página de teste: ' . $name);
+    $stored = $db->query("SELECT rendered_html FROM pages WHERE slug = '$name'")->fetchColumn();
+    check(str_contains($stored, 'img_nao_encontrada.svg'), 'A página deve exibir o marcador antes do upload: ' . $name);
+}
+$db->exec("DELETE m FROM page_markup_index m JOIN pages p ON p.id = m.page_id
+    WHERE p.slug IN ('Teste-Imagem-Ausente', '$includeSlug', '$missingName')");
+
 $newImage = $auth->handle('PUT', '/v1/images/' . $missingName, [], $origin,
     ['data' => $originalData, 'base_version' => ''], $csrf);
 check($newImage->status === 200, 'A imagem criada depois do artigo deve ser salva.');
@@ -467,6 +481,11 @@ check(in_array('Teste-Imagem-Ausente', array_column($newImage->body['data']['pag
 $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], $newImage->body['data']['url']) && !str_contains($article['html'], 'img_nao_encontrada'),
     'O HTML armazenado deve trocar o marcador pela imagem nova.');
+foreach (['Teste-Imagem-Ausente', $includeSlug, $missingName] as $name) {
+    $stored = $db->query("SELECT rendered_html FROM pages WHERE slug = '$name'")->fetchColumn();
+    check(str_contains($stored, $newImage->body['data']['url']) && !str_contains($stored, 'img_nao_encontrada'),
+        'O upload deve atualizar o HTML armazenado da página: ' . $name);
+}
 $history = $auth->handle('GET', $missingArticle . '/history', [], $origin);
 check(count($history->body['data']['revisions']) === 1, 'Vincular a imagem nova não deve gerar uma revisão do artigo.');
 
