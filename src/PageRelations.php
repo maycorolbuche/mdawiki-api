@@ -5,6 +5,12 @@ namespace MDAWiki;
 
 final class PageRelations
 {
+    public const UNCATEGORIZED_ARTICLE = "p.kind NOT IN ('image', 'system') AND p.slug NOT LIKE '@%'
+        AND p.source REGEXP '[^[:space:]]'
+        AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM page_redirects r WHERE r.page_id = p.id)";
+
     public function __construct(private Database $db)
     {
     }
