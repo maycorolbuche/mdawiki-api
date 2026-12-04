@@ -245,10 +245,8 @@ final class LegacyMarkdownConverter
         // GFM autolinks treat an encoded ampersand as part of the URL.
         $value = preg_replace_callback('~https?://[^\s<>\[\]"\x27]+~iu',
             static fn (array $url): string => str_ireplace('&amp;', '&', $url[0]), $value);
-        $value = preg_replace_callback('/\[\[([^\[\]]+)\]\]/u', function (array $m): string {
-            [$target, $label] = array_pad(explode('|', $m[1], 2), 2, '');
-            return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target) . '](' . $this->destination($target) . ')';
-        }, $value);
+        $value = preg_replace_callback('/\[\[([^\[\]]+)\]\]/u',
+            static fn (array $m): string => self::wikiLink($m[1]), $value);
         // Asterisks used as note markers must not form Markdown emphasis delimiters.
         $value = preg_replace_callback("/'''(\h*)(\*+)(\h*)'''|''(\h*)(\*+)(\h*)''/u", static function (array $m): string {
             $offset = isset($m[4]) ? 4 : 1;
@@ -266,13 +264,27 @@ final class LegacyMarkdownConverter
         return str_replace(['{Sup}', '{Sub}', '-//-'], ['{sup}', '{sub}', "\\\n"], $value);
     }
 
-    private function destination(string $target): string
+    public static function wikiLink(string $value, ?callable $resolve = null): string
+    {
+        [$target, $label] = array_pad(explode('|', $value, 2), 2, '');
+        return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target)
+            . '](' . self::destination($target, $resolve) . ')';
+    }
+
+    private static function destination(string $target, ?callable $resolve = null): string
     {
         $target = trim($target);
         if (preg_match('~^https?://~i', $target)) return '<' . str_replace([' ', '<', '>'], ['%20', '%3C', '%3E'], $target) . '>';
-        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) return '/i/' . PageSlugs::fromTitle($match[1], '')[0];
+        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) {
+            try {
+                return '/i/' . PageSlugs::fromTitle($match[1], '')[0];
+            } catch (\RuntimeException $error) {
+                if ($resolve === null) throw $error;
+                throw new \InvalidArgumentException('Destino de imagem inválido.', previous: $error);
+            }
+        }
         [$name, $fragment] = array_pad(explode('#', $target, 2), 2, '');
-        return ($name === '' ? '' : '/' . PageSlugs::fromTitle($name, '')[0])
+        return ($name === '' ? '' : '/' . ($resolve === null ? PageSlugs::fromTitle($name, '')[0] : $resolve($name)))
             . ($fragment === '' ? '' : '#' . rawurlencode(Database::id($fragment)));
     }
 
@@ -295,17 +307,17 @@ final class LegacyMarkdownConverter
                 'largura' => '{width=' . trim($option) . '}',
                 'altura' => '{height=' . trim($option) . '}',
                 'legenda' => '{caption=' . rawurlencode($this->inline($option)) . '}',
-                'link' => '{link=' . rawurlencode(in_array($option, ['*', '-'], true) ? '-' : trim($this->destination($option), '<>')) . '}',
+                'link' => '{link=' . rawurlencode(in_array($option, ['*', '-'], true) ? '-' : trim(self::destination($option), '<>')) . '}',
                 default => throw new \RuntimeException('Opção de imagem sem conversão: ' . $key),
             };
         }
-        return '![' . str_replace(['[', ']'], ['\\[', '\\]'], $name) . '](' . $this->destination('imagem@' . $name) . ')' . $attributes;
+        return '![' . str_replace(['[', ']'], ['\\[', '\\]'], $name) . '](' . self::destination('imagem@' . $name) . ')' . $attributes;
     }
 
     private function include(string $value): string
     {
-        if (str_ends_with($value, '#!')) return '::incluir[' . $this->destination(substr($value, 0, -2)) . ']{parte=introducao}';
-        return '::incluir[' . $this->destination($value) . ']' . (str_contains($value, '#') ? '{subsecoes=nao}' : '');
+        if (str_ends_with($value, '#!')) return '::incluir[' . self::destination(substr($value, 0, -2)) . ']{parte=introducao}';
+        return '::incluir[' . self::destination($value) . ']' . (str_contains($value, '#') ? '{subsecoes=nao}' : '');
     }
 
     private function video(string $url): string

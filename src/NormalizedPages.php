@@ -153,7 +153,11 @@ final class NormalizedPages
         $page ??= ['slug' => $this->newPageAddress($slug)[0]];
         $templates = array_key_exists('templates', $body) ? PageTemplates::validate($body['templates'])
             : (isset($page['id']) ? (new PageTemplates($this->db))->load((int) $page['id']) : []);
-        $preview = $this->render($page, $body['source'] ?? null, $templates, $this->editFormat($page, $body));
+        $format = $this->editFormat($page, $body);
+        $source = $body['source'] ?? null;
+        $this->validateSource($source);
+        if ($format === 'markdown') $source = $this->normalizeMarkdownLinks($source);
+        $preview = $this->render($page, $source, $templates, $format);
         return ['html' => $this->renderer->previewHtml($preview['html'])];
     }
 
@@ -213,6 +217,20 @@ final class NormalizedPages
         $this->validateSource($source);
         if ($format === 'markdown') return $this->renderer->renderMarkdown($source, $page['slug'], $templates);
         return $this->renderer->render($source, $page['slug'], false, isset($page['id']) ? (int) $page['id'] : null, $templates);
+    }
+
+    private function normalizeMarkdownLinks(string $source): string
+    {
+        $slugs = [];
+        return MarkdownSyntax::normalizeWikiLinks($source, function (string $name) use (&$slugs): string {
+            if (isset($slugs[$name])) return $slugs[$name];
+            try {
+                [$slug] = PageSlugs::fromTitle($name, '');
+            } catch (\RuntimeException $error) {
+                throw new \InvalidArgumentException('Destino de link inválido.', previous: $error);
+            }
+            return $slugs[$name] = NormalizedPageRepository::lookup($this->db, $slug)['slug'] ?? $slug;
+        });
     }
 
     private function validateSource(mixed $source): void
@@ -287,6 +305,7 @@ final class NormalizedPages
             $relations = new PageRelations($this->db);
             $currentIds = array_map('strval', array_column($relations->categories((int) $page['id']), 'id'));
             $this->validateSource($source);
+            if ($format === 'markdown' && !$rebuild) $source = $this->normalizeMarkdownLinks($source);
             $legacyCategories = $format === 'wiki' ? WikiRenderer::legacyCategories($source) : [];
             $categoryIds = $currentIds;
             if ($restore !== null && $body['category_ids'] !== null) {
