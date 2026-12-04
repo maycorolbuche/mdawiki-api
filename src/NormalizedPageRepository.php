@@ -65,6 +65,25 @@ final class NormalizedPageRepository implements PageRepository
         return $row === null ? null : $this->withRelations($row);
     }
 
+    public function missingPage(string $slug): array
+    {
+        $page = self::lookup($this->db, $slug);
+        $title = ($page['kind'] ?? null) === 'system' ? null : ($page['title'] ?? null);
+        if ($title === null || $title === '') {
+            $title = str_replace(['-', '_'], ' ', $slug);
+        }
+        try {
+            [, $identifier] = PageSlugs::fromTitle($slug, '');
+        } catch (\RuntimeException) {
+            return ['title' => $title, 'mentions' => []];
+        }
+        $mentions = $this->relationCards(
+            '(SELECT page_id FROM page_missing_links WHERE href = ?
+                UNION SELECT page_id FROM page_links WHERE target_page_id = ?) l JOIN pages p ON p.id = l.page_id',
+            'p.id <> ?', ['/' . $identifier, $page['id'] ?? null, $page['id'] ?? 0]);
+        return ['title' => $title, 'mentions' => $mentions];
+    }
+
     private function withRelations(array $row): array
     {
         $page = $this->present($row);
@@ -166,7 +185,9 @@ final class NormalizedPageRepository implements PageRepository
                 FROM page_videos v JOIN pages p ON p.id = v.page_id
                 WHERE $public AND v.url IS NOT NULL AND v.url <> '' AND v.error_message IS NULL",
             'links_inexistentes' => "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,
-                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title
+                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title,
+                    MIN(CASE WHEN REPLACE(REPLACE(TRIM(m.link_text), ' ', '-'), '_', '-') = SUBSTRING(m.href, 2) COLLATE utf8mb4_unicode_ci
+                        THEN m.link_text END) AS slug_title
                 FROM page_missing_links m JOIN pages p ON p.id = m.page_id
                 WHERE $public AND NOT EXISTS (
                     SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
@@ -178,6 +199,20 @@ final class NormalizedPageRepository implements PageRepository
         }
         $rows = $this->db->rows($sql . ' ORDER BY title, id LIMIT ? OFFSET ?', [...$params, $limit + 1, $offset]);
         $items = array_slice($rows, 0, $limit);
+        if ($type === 'links_inexistentes') {
+            foreach ($items as &$item) {
+                if ($item['slug_title'] !== null) {
+                    try {
+                        [$slug, $identifier] = PageSlugs::fromTitle($item['slug_title'], $item['slug']);
+                        if ('/' . $identifier === $item['id']) $item['slug'] = $slug;
+                    } catch (\RuntimeException) {
+                        // Keep the stored address when a legacy entry cannot be normalized.
+                    }
+                }
+                unset($item['slug_title']);
+            }
+            unset($item);
+        }
         if ($type === 'imagens') {
             foreach ($items as &$item) {
                 $meta = json_decode($item['meta'], true) ?? [];
