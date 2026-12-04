@@ -215,7 +215,8 @@ $imageId = $db->query('SELECT id FROM images')->fetchColumn();
 $articleId = $importedPage['id'];
 $change = [
     'title' => 'EspéciAlidade Teste',
-    'source' => "{{Categorias:Imagem, IMAGEM}}{{Categorias:Estudos da Natureza, abc, ÁBC}}\n{{Imagem:Sample}}\n{{Video:https://example.test/video|Legenda}}\n==Seção==\n[[Imagem#Detalhes|Ver imagem]] [[https://example.test/|Site]]",
+    'source' => "![Sample](/i/Sample)\n\n::video[https://youtu.be/BS91_v7CYp0]\n\n## Seção\n\n[Ver imagem](/Imagem#Detalhes) [Site](https://example.org/)",
+    'categories' => ['Imagem', 'IMAGEM', 'Estudos da Natureza', 'abc', 'ÁBC'],
     'base_version' => $history->body['data']['base_version'],
 ];
 $saved = $auth->handle('PUT', $slug, [], $origin, $change, $csrf);
@@ -240,7 +241,6 @@ foreach (['page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() > 0,
         "Salvamento não preencheu $table.");
 }
-$db->exec("DELETE FROM page_categories WHERE page_id = $articleId");
 $db->exec("UPDATE pages SET rendered_html = 'desatualizado' WHERE id = $articleId");
 $db->exec("INSERT INTO page_rebuild_queue (page_id) VALUES ($articleId)");
 $queue = $auth->handle('GET', '/v1/catalog', ['type' => 'atualizar'], $origin);
@@ -251,7 +251,7 @@ $beforeRebuild = count($subjects);
 $rebuilt = $auth->handle('POST', $slug . '/rebuild', [], $origin, [], $csrf);
 check($rebuilt->status === 200 && $rebuilt->body['data'] === $saved->body['data'], 'Atualizar alterou a revisão ou versão de edição.');
 check((int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $articleId")->fetchColumn() === 2, 'Atualizar criou histórico.');
-check($db->query("SELECT category_id FROM page_categories WHERE page_id = $articleId ORDER BY position")->fetchAll(PDO::FETCH_COLUMN) === $expectedCategories, 'Atualizar não refez categorias.');
+check($db->query("SELECT category_id FROM page_categories WHERE page_id = $articleId ORDER BY position")->fetchAll(PDO::FETCH_COLUMN) === $expectedCategories, 'Atualizar deve preservar as categorias estruturadas.');
 check($db->query("SELECT rendered_html FROM pages WHERE id = $articleId")->fetchColumn() !== 'desatualizado', 'Atualizar não refez HTML.');
 check((int) $db->query("SELECT COUNT(*) FROM page_rebuild_queue WHERE page_id = $articleId")->fetchColumn() === 0, 'Reprocessamento não removeu a pendência.');
 check($db->query("SELECT page_id FROM page_rebuild_queue")->fetchAll(PDO::FETCH_COLUMN) === [$targetId],
@@ -383,6 +383,10 @@ check($draft->status === 200 && $draft->body['data']['exists'] === false
     && $draft->body['data']['format'] === 'markdown', 'Editor novo deve abrir vazio em Markdown.');
 check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => '**Prévia de artigo**', 'format' => 'markdown'], $csrf)->status === 200
     && $auth->handle('GET', $createSlug, [], $origin)->status === 404, 'Prévia não deve criar artigo.');
+$wikiDraft = ['title' => 'Novo artigo', 'source' => '#Wiki', 'format' => 'wiki', 'base_version' => ''];
+check($auth->handle('POST', $createSlug . '/preview', [], $origin, $wikiDraft, $csrf)->status === 409
+    && $auth->handle('PUT', $createSlug, [], $origin, $wikiDraft, $csrf)->status === 409,
+    'O editor deve rejeitar o formato wiki explícito.');
 $draftSource = "**Primeiro conteúdo**\n\n[[União Central Brasileira]] e [[especialidade teste|Especialidade]]."
     . "\n\nExemplo: `[[literal]]`.\n\n```md\n[[código]]\n```";
 $expectedSource = str_replace(['[[União Central Brasileira]]', '[[especialidade teste|Especialidade]]'],
@@ -408,8 +412,8 @@ $newData = 'data:image/gif;base64,' . base64_encode($gif . 'replacement');
 $firstImage = $auth->handle('PUT', $imageRoute, [], $origin, ['data' => $originalData, 'base_version' => ''], $csrf);
 check($firstImage->status === 200, 'Imagem inicial do teste não foi criada.');
 $firstImage = $firstImage->body['data'];
-$linkedArticles = ['Imagem-Vinculada-Wiki' => '{{Imagem:RefreshImage}}',
-    'Imagem-Vinculada-Html' => '<img src="' . $firstImage['url'] . '">'];
+$linkedArticles = ['Imagem-Vinculada-Markdown' => '![Imagem](/i/RefreshImage)',
+    'Imagem-Vinculada-Galeria' => ":::galeria\n![Imagem](/i/RefreshImage)\n:::"];
 foreach ($linkedArticles as $name => $source) {
     $createdArticle = $auth->handle('PUT', '/v1/pages/' . $name, [], $origin,
         ['title' => $name, 'source' => $source, 'base_version' => ''], $csrf);
@@ -705,13 +709,14 @@ check($redirectRestored->status === 200
 $categoryPage = '/v1/pages/Editor-De-Categorias';
 $initial = $auth->handle('PUT', $categoryPage, [], $origin, [
     'title' => 'Editor de categorias',
-    'source' => '{{Categorias:Categoria Histórica}}Texto',
+    'source' => 'Texto',
+    'categories' => ['Categoria Histórica'],
     'base_version' => '',
 ], $csrf);
-check($initial->status === 200, 'Editor antigo deve poder salvar as categorias no texto.');
+check($initial->status === 200, 'O editor em Markdown deve salvar categorias estruturadas.');
 $editor = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
 check($editor['source'] === 'Texto' && array_column($editor['categories'], 'title') === ['Categoria Histórica'],
-    'O editor deve separar categorias e texto legado.');
+    'O editor deve retornar o texto e as categorias estruturadas.');
 check(in_array('Categoria Histórica', array_column($editor['category_options'], 'title'), true),
     'O editor deve sugerir categorias existentes.');
 $categorized = $auth->handle('PUT', $categoryPage, [], $origin, [
@@ -753,15 +758,9 @@ check($byRevision[$categorized->body['data']['revision']]['categories'] === [
 ], 'O histórico deve mostrar as categorias da revisão, mesmo após alterações.');
 check($byRevision[$cleared->body['data']['revision']]['categories'] === [],
     'O histórico deve preservar uma lista de categorias vazia.');
-$db->exec("UPDATE page_revisions r JOIN pages p ON p.id = r.page_id
-    SET r.category_ids = NULL WHERE p.identifier = 'editor-de-categorias' AND r.revision_number = 1");
-$legacyHistory = $auth->handle('GET', $categoryPage . '/history', [], $origin)->body['data']['revisions'];
-$legacyRevision = array_column($legacyHistory, null, 'id')[1];
-check(MDAWiki\MarkdownRevisionSource::legacySource($legacyRevision['source']) === '{{Categorias:Categoria Histórica}}Texto' && $legacyRevision['categories'] === [
-    ['key' => 'categoria-historica', 'title' => 'Categoria Histórica'],
-], 'O histórico deve separar a marcação de categorias nas revisões legadas.');
-
 $migrationPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'editor-de-categorias'")->fetchColumn();
+$db->prepare('UPDATE page_revisions SET source = ?, category_ids = NULL WHERE page_id = ? AND revision_number = 1')
+    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki('{{Categorias:Categoria Histórica}}Texto'), $migrationPageId]);
 $db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?")
     ->execute(["Antes\r\n{{Categorias:Atividades do Acervo}}\r\nDepois{{Categoria:}}", $migrationPageId]);
 $revisionMetadata = "SELECT id, revision_number, created_by, created_at FROM page_revisions
@@ -810,21 +809,18 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
 $db->exec("INSERT INTO images (identifier, slug, title, meta, file_id, access_level_id, created_at)
     VALUES ('modelo-estruturado', 'Modelo-Estruturado', 'Modelo Estruturado', '{}', 1, 1, '2020-01-01')");
-foreach (['wiki', 'markdown'] as $format) {
-    foreach ([$templatePage => true, '/v1/pages/Pessoa-Sem-Foto' => false] as $address => $hasPhoto) {
-        $payload = [
-            'source' => 'Prévia da biografia',
-            'templates' => [['template' => 'person', 'meta' => ['photo' => 'Sample']]],
-        ];
-        if ($format === 'markdown') $payload['format'] = $format;
-        $imagePreview = $auth->handle('POST', $address . '/preview', [], $origin, $payload, $csrf);
-        $html = $imagePreview->body['data']['html'] ?? '';
-        check($imagePreview->status === 200
-            && str_contains($html, $hasPhoto ? '/i/Modelo-Estruturado' : 'img_nao_encontrada.svg')
-            && str_contains($html, 'width:100%;max-width:100%;height:auto')
-            && !str_contains($html, '/i/Sample'),
-            'A prévia deve usar uma foto com o nome da página ou exibir a imagem padrão (' . $format . ').');
-    }
+foreach ([$templatePage => true, '/v1/pages/Pessoa-Sem-Foto' => false] as $address => $hasPhoto) {
+    $payload = [
+        'source' => 'Prévia da biografia', 'format' => 'markdown',
+        'templates' => [['template' => 'person', 'meta' => ['photo' => 'Sample']]],
+    ];
+    $imagePreview = $auth->handle('POST', $address . '/preview', [], $origin, $payload, $csrf);
+    $html = $imagePreview->body['data']['html'] ?? '';
+    check($imagePreview->status === 200
+        && str_contains($html, $hasPhoto ? '/i/Modelo-Estruturado' : 'img_nao_encontrada.svg')
+        && str_contains($html, 'width:100%;max-width:100%;height:auto')
+        && !str_contains($html, '/i/Sample'),
+        'A prévia deve usar uma foto com o nome da página ou exibir a imagem padrão.');
 }
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
@@ -1059,8 +1055,10 @@ check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) 
 
 $pilotPath = '/v1/pages/Piloto-Markdown';
 $wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
-check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => $wikiSource, 'title' => 'Piloto Markdown',
-    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo wiki para o piloto.');
+check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => '**Inicial**', 'title' => 'Piloto Markdown',
+    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo para o piloto.');
+$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE slug = ?")
+    ->execute([$wikiSource, 'Piloto-Markdown']);
 // Simulate a database where this article still has wiki revisions to migrate.
 $db->exec("ALTER TABLE page_revisions ADD COLUMN source_format VARCHAR(8) NOT NULL DEFAULT 'markdown'");
 $db->prepare("UPDATE page_revisions SET source = ?, source_format = 'wiki' WHERE slug = ?")
@@ -1076,7 +1074,10 @@ check($db->query("SELECT source_format FROM page_revisions WHERE slug = 'Piloto-
 $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
 check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
 check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
-check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');
+check($db->query("SELECT source_format FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'wiki',
+    'O rollback offline deve restaurar o formato wiki no banco.');
+check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'Deve ser possível reconverter o artigo.');
+
 
 $onDemand = MDAWiki\NormalizedPageRepository::forPublicRequests(new MDAWiki\Database($db), $authConfig);
 $pilotId = (int) $db->query("SELECT id FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn();

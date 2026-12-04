@@ -186,7 +186,10 @@ $db->pdo->exec("INSERT INTO pages VALUES (20, 'foto-incluida', 'Foto-Incluida', 
     (21, 'foto-legada', 'Foto-Legada', '{{Imagem:Direta}}', 'wiki', 1, 'article')");
 $legacy = "{{Incluir:Foto Incluida}}\n{{Incluir:Foto Legada}}";
 $before = $wiki->render($legacy, 'Teste');
-$after = $wiki->renderMarkdown($converter->convert($legacy), 'Teste');
+$after = $wiki->renderMarkdown($converter->convert($legacy), 'Teste', migration: true);
+$online = $wiki->renderMarkdown('::incluir[/Foto-Legada]', 'Teste');
+check($online['image_refs'] === [] && str_contains($online['html'], '{{Imagem:Direta}}'),
+    'A inclusão em tempo de execução deve usar Markdown sem interpretar macros wiki.');
 $migration = new \MDAWiki\MarkdownMigration($db, $config);
 $differences = new ReflectionMethod($migration, 'differences');
 check(array_column($before['image_refs'], 'name') !== array_column($after['image_refs'], 'name')

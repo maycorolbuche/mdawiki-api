@@ -75,7 +75,7 @@ final class MarkdownMigration
         $markdown = $this->converter->convert($source);
         if (strlen($markdown) > 500000) throw new \RuntimeException('Markdown excede o limite do editor.');
         $templates = (new PageTemplates($this->db))->load((int) $row['id']);
-        $after = $this->renderer->renderMarkdown($markdown, $row['slug'], $templates);
+        $after = $this->renderer->renderMarkdown($markdown, $row['slug'], $templates, migration: true);
         // Compare the common body: notes are removed and references become searchable Markdown.
         $body = LegacyMarkdownConverter::withoutEditorialTemplates($source);
         // The legacy renderer drops the last character of a definition term without a colon.
@@ -84,7 +84,7 @@ final class MarkdownMigration
             static fn (array $heading): string => preg_replace('~\{\{(?:Cor:[^{}\r\n]*|/Cor)\}\}~iu', '', $heading[0]), $legacyBody);
         $before = $this->renderer->render($legacyBody, $row['slug'], templates: $templates);
         if ($body !== $source) {
-            $after = $this->renderer->renderMarkdown($this->converter->convert($body), $row['slug'], $templates);
+            $after = $this->renderer->renderMarkdown($this->converter->convert($body), $row['slug'], $templates, migration: true);
         }
         $differences = $this->differences($before, $after);
         $report = $showSource ? ['markdown'=>$markdown] : [];
@@ -135,7 +135,7 @@ final class MarkdownMigration
                 throw new \RuntimeException('A fonte mudou após a conversão.');
             }
             $this->db->run("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?", [$backup['wiki_source'], $row['id']]);
-            $this->pages->rebuildCache($row['slug']);
+            $this->pages->rebuildMigrationCache($row['slug']);
             $this->db->run('DELETE FROM page_markdown_backups WHERE page_id = ?', [$row['id']]);
         });
         return ['status'=>'rolled_back'];

@@ -46,7 +46,7 @@ final class NormalizedTemplateMigration
                     if ($apply && $update) {
                         $store->save($cursor, $current, $templates);
                         $db->run('UPDATE pages SET source = ? WHERE id = ?', [$clean, $cursor]);
-                        $pages->rebuildCache($row['slug']);
+                        $pages->rebuildMigrationCache($row['slug']);
                     }
                     if ($apply) $db->pdo->commit();
                     $changed += (int) $update;

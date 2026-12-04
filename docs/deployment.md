@@ -72,13 +72,11 @@ de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrange
 
 Em bases existentes, faça backup e publique primeiro a versão da API que removeu o acesso a `page_markup_index` na exclusão de páginas. Depois de substituir todas as instâncias antigas da API, aplique [a migration 010](../migrations/010_drop_page_markup_index.sql) no banco. Para voltar a uma versão da API que ainda acessa essa tabela, restaure-a a partir do backup antes de voltar a versão. Instalações novas já usam o schema sem essa tabela.
 
-## Piloto do editor Markdown
+## Editor Markdown
 
 Instale as dependências pelo `composer.lock` e aplique
 `migrations/008_page_source_format.sql` na base normalizada de teste antes de
-ativar esta versão da API. Publique o front compatível em seguida. O editor abre novos artigos em Markdown por padrão.
-`MARKDOWN_NEW_PAGES=false` seleciona o editor wiki para novos artigos. Artigos
-existentes usam o valor de `source_format`.
+ativar esta versão da API. Conclua a conversão das páginas e revisões antes de publicar a API e o front compatível. O editor e o reprocessamento da base normalizada usam Markdown. A coluna `pages.source_format` continua sendo gravada para os comandos de migração e para compatibilidade com a versão anterior da API.
 
 O conversor aceita o slug de uma página ou percorre a base em lotes. A saída é
 JSON por linha. `ready` indica que o conversor encontrou equivalência nas
@@ -94,7 +92,7 @@ php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --rollba
 
 `--apply` grava apenas páginas aptas e guarda a fonte original por página.
 `--rollback` exige um slug e a fonte Markdown ainda com o hash da conversão.
-Ambos reconstroem as relações pelo fluxo da API. O histórico anterior é
+Use esse rollback fora do tráfego público e com uma versão da API que aceite wiki antes de voltar a servir as páginas revertidas. Os comandos reconstroem as relações das páginas. O histórico anterior é
 preservado. O código de saída é 1 quando há páginas para revisar. Use o relatório
 para localizar cada ocorrência.
 
