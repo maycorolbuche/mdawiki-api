@@ -220,10 +220,12 @@ foreach (['page_images' => 'image_id', 'page_links' => 'target_page_id'] as $tab
     check($db->query("SELECT $column FROM $table WHERE page_id = $articleId")->fetchAll(PDO::FETCH_COLUMN) === [$table === 'page_images' ? $imageId : $targetId],
         "Vínculo por ID incorreto em $table.");
 }
-foreach (['page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() > 0,
         "Salvamento não preencheu $table.");
 }
+check((int) $db->query("SELECT COUNT(*) FROM page_markup_index WHERE page_id = $articleId")->fetchColumn() === 0,
+    'O salvamento não deve preencher o índice de marcação legado.');
 $db->exec("DELETE FROM page_categories WHERE page_id = $articleId");
 $db->exec("UPDATE pages SET rendered_html = 'desatualizado' WHERE id = $articleId");
 $db->exec("INSERT INTO page_rebuild_queue (page_id) VALUES ($articleId)");
@@ -328,7 +330,7 @@ $change['source'] = 'Sem vínculos';
 $change['categories'] = [];
 $change['base_version'] = $rebuilt->body['data']['base_version'];
 check($auth->handle('PUT', $slug, [], $origin, $change, $csrf)->status === 200, 'Remoção dos vínculos falhou.');
-foreach (['page_categories', 'page_images', 'page_links', 'page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_categories', 'page_images', 'page_links', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() === 0, "Vínculos antigos em $table.");
 }
 $accountService = new MDAWiki\Accounts(new MDAWiki\Database($db), $session, $authConfig,
@@ -470,8 +472,6 @@ foreach ([
     $stored = $db->query("SELECT rendered_html FROM pages WHERE slug = '$name'")->fetchColumn();
     check(str_contains($stored, 'img_nao_encontrada.svg'), 'A página deve exibir o marcador antes do upload: ' . $name);
 }
-$db->exec("DELETE m FROM page_markup_index m JOIN pages p ON p.id = m.page_id
-    WHERE p.slug IN ('Teste-Imagem-Ausente', '$includeSlug', '$missingName')");
 
 $newImage = $auth->handle('PUT', '/v1/images/' . $missingName, [], $origin,
     ['data' => $originalData, 'base_version' => ''], $csrf);
