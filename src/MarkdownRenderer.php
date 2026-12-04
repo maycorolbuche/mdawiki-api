@@ -216,10 +216,36 @@ final class MarkdownRenderer
             if ($kind !== 'attribute') return '';
             return $value === 'quebra' ? '<br>' : WikiRenderer::e('{' . $value . '}');
         }, $html);
-        $cards = $templates === [] ? null : $this->wiki->render('', $slug, templates: $templates);
-        $this->merge($meta, $cards, true);
-        // The wiki renderer emits blank lines after its cards. Markdown controls the body spacing.
-        $cardHtml = preg_replace('~(?:\s|&nbsp;|<br\s*/?>)+\z~i', '', $cards['html'] ?? '');
+        $cardMeta = ['links' => [], 'images' => [], 'image_refs' => [], 'templates' => []];
+        $cardHtml = PageTemplateHtml::render($templates, $slug,
+            function (string $name, string $width, bool $template = false) use (&$cardMeta): string {
+                [$name] = PageSlugs::fromTitle($name, '');
+                $file = $this->article->image($name);
+                $url = rtrim($this->config['media_public_url'], '/') . '/' . ($file['storage_key'] ?? Media::MISSING_IMAGE);
+                $cardMeta['images'][] = $url;
+                $cardMeta['image_refs'][] = ['name' => $name, 'url' => $url, 'image_id' => $file['image_id'] ?? null,
+                    'template' => $template ? 'S' : 'N'];
+                $cardMeta['templates'][] = 'Imagem:' . $name;
+                $href = '/i/' . rawurlencode($file['slug'] ?? $name);
+                $size = $width === '100%' ? ' style="width:100%;"' : ' width="' . $width . '"';
+                return '<a href="' . WikiRenderer::e($href) . '"><img src="' . WikiRenderer::e($url) . '" alt="'
+                    . WikiRenderer::e($name) . '"' . $size . '></a>';
+            },
+            function (string $name, string $label) use (&$cardMeta): string {
+                try {
+                    [$slug, $identifier] = PageSlugs::fromTitle($name, '');
+                } catch (\RuntimeException) {
+                    return WikiRenderer::e($label);
+                }
+                $page = NormalizedPageRepository::lookup($this->db, $slug);
+                $target = $page['slug'] ?? $slug;
+                $cardMeta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $label, 'hash' => ''];
+                $class = $page ? '' : ' class="link_nok text-danger"';
+                return '<a' . $class . ' href="' . WikiRenderer::e(rtrim($this->config['frontend_url'], '/')
+                    . '/' . rawurlencode($target) . '/') . '">' . WikiRenderer::e($label) . '</a>';
+            }
+        );
+        $this->merge($meta, $cardMeta, true);
         return $meta + ['html' => $cardHtml . $html, 'text' => trim(preg_replace('/' . $prefix . '\d+x/', '', $text))];
     }
 

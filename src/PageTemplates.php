@@ -169,7 +169,7 @@ final class PageTemplates
         foreach ($templates as ['template' => $type, 'meta' => $meta]) {
             if ($type === 'person') {
                 $marker = 'MDABIO' . bin2hex(random_bytes(16));
-                $biographies[$marker] = self::person($meta, $slug);
+                $biographies[$marker] = self::renderPerson($meta, $slug);
                 $blocks[] = $marker;
             } else {
                 $honor = self::honor($type, $meta);
@@ -203,11 +203,11 @@ final class PageTemplates
         return $notice === '' ? $honor : $notice . "\n" . $honor;
     }
 
-    private static function person(array $meta, string $slug): string
+    public static function renderPerson(array $meta, string $slug, ?callable $image = null, ?callable $link = null): string
     {
         $html = '<div class="biography border rounded p-2">';
         [$photo] = PageSlugs::fromTitle($slug, '');
-        $html .= '{{Imagem:' . $photo . '|largura=100%}}';
+        $html .= $image === null ? '{{Imagem:' . $photo . '|largura=100%}}' : '<figure>' . $image($photo, '100%') . '</figure>';
         foreach (['birth_date' => ['Nascimento', '<i class="bi bi-star-fill"></i>'], 'death_date' => ['Morte', '†']] as $key => [$label, $icon]) {
             if ($meta[$key] !== '') {
                 $html .= '<p class="text-center mb-2"><span aria-hidden="true">' . $icon
@@ -216,7 +216,16 @@ final class PageTemplates
             }
         }
         foreach ($meta['positions'] as $position) {
-            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7 biography-position-title">' . self::escape($position['title']) . '</dd>';
+            $title = self::escape($position['title']);
+            if ($link !== null) {
+                $title = preg_replace_callback('~&#91;&#91;((?:(?!&#91;|&#93;|&#124;).)+)(?:&#124;((?:(?!&#91;|&#93;).)+))?&#93;&#93;~u',
+                    static fn (array $match): string => $link(
+                        html_entity_decode(trim($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                        html_entity_decode($match[2] ?? $match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                    ), $title);
+            }
+            $class = $link === null ? 'col-7 biography-position-title' : 'col-7';
+            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="' . $class . '">' . $title . '</dd>';
             $dates = array_filter([$position['start_date'], $position['end_date']]);
             if ($dates !== []) {
                 $mandate = implode(' a ', array_map(self::localizedDate(...), $dates));
@@ -227,8 +236,9 @@ final class PageTemplates
             }
             foreach (['predecessor' => 'Antecessor', 'successor' => 'Sucessor'] as $key => $label) {
                 if ($position[$key] !== '') {
-                    $html .= '<dt class="col-5">' . $label . ':</dt><dd class="biography-person-link">'
-                        . self::escape($position[$key]) . '</dd>';
+                    $class = $link === null ? 'biography-person-link' : 'col-7';
+                    $html .= '<dt class="col-5">' . $label . ':</dt><dd class="' . $class . '">'
+                        . ($link === null ? self::escape($position[$key]) : $link($position[$key], $position[$key])) . '</dd>';
                 }
             }
             $html .= '</dl>';
