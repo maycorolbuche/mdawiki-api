@@ -17,6 +17,7 @@ final class AdminPages
         $page = max(1, (int) (filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
         $filters = [];
         $parameters = [];
+        if (($query['uncategorized'] ?? null) === '1') $filters[] = PageRelations::UNCATEGORIZED_ARTICLE;
         if ($search !== '') {
             $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
             $filters[] = "(p.title LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!')";
