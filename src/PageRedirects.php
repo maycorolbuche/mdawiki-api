@@ -5,7 +5,6 @@ namespace MDAWiki;
 
 final class PageRedirects
 {
-    private const MARKUP = '~\{\{\{Redirecionar:([^{}]+)\}\}\}~iu';
 
     public function __construct(private Database $db)
     {
@@ -37,15 +36,5 @@ final class PageRedirects
             $page = $next ? NormalizedPageRepository::lookup($this->db, $next['slug']) : null;
         }
         throw new HttpError(422, 'invalid_redirect', 'Escolha uma página pública com conteúdo como destino.');
-    }
-
-    public static function legacyDestination(string $source): ?string
-    {
-        return preg_match(self::MARKUP, $source, $match) ? trim($match[1]) : null;
-    }
-
-    public static function withoutMarkup(string $source): string
-    {
-        return preg_replace(self::MARKUP, '', $source) ?? $source;
     }
 }

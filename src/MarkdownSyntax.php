@@ -37,13 +37,49 @@ final class MarkdownSyntax
 REGEX,
                 static function (array $match) use ($resolve): string {
                     try {
-                        return LegacyMarkdownConverter::wikiLink($match[2], $resolve);
+                        return self::wikiLink($match[2], $resolve);
                     } catch (\InvalidArgumentException) {
                         return $match[0];
                     }
                 },
                 $line
             );
+        });
+    }
+
+    private static function wikiLink(string $value, callable $resolve): string
+    {
+        [$target, $label] = array_pad(explode('|', $value, 2), 2, '');
+        return '[' . str_replace(['[', ']'], ['\\[', '\\]'], $label !== '' ? $label : $target)
+            . '](' . self::linkDestination($target, $resolve) . ')';
+    }
+
+    private static function linkDestination(string $target, callable $resolve): string
+    {
+        $target = trim($target);
+        if (preg_match('~^https?://~i', $target)) return '<' . str_replace([' ', '<', '>'], ['%20', '%3C', '%3E'], $target) . '>';
+        if (preg_match('~^(?:imagem@|/?i/)(.+)$~iu', $target, $match)) {
+            try {
+                return '/i/' . PageSlugs::fromTitle($match[1], '')[0];
+            } catch (\RuntimeException $error) {
+                throw new \InvalidArgumentException('Destino de imagem inválido.', previous: $error);
+            }
+        }
+        [$name, $fragment] = array_pad(explode('#', $target, 2), 2, '');
+        return ($name === '' ? '' : '/' . $resolve($name))
+            . ($fragment === '' ? '' : '#' . rawurlencode(Database::id($fragment)));
+    }
+
+    public static function withoutTextSize(string $source): string
+    {
+        if (stripos($source, 'tamanho') === false) return $source;
+        return self::lines($source, static function (string $line): string {
+            $line = preg_replace('~(\x60+).*?\1(*SKIP)(*F)|\{\{(?:TamanhoTexto:[^{}\r\n]*|/TamanhoTexto)\}\}~iu', '', $line);
+            if (stripos($line, '{tamanho=') === false) return $line;
+            do {
+                $line = preg_replace('~(\x60+).*?\1(*SKIP)(*F)|(?<!\\\\)\[((?:[^\[\]\\\\]++|\\\\.|(?&brackets))*)\]\{tamanho=[1-7]\}(?(DEFINE)(?<brackets>\[(?:[^\[\]\\\\]++|\\\\.|(?&brackets))*\]))~iu', '$2', $line, -1, $removed);
+            } while ($removed > 0);
+            return $line;
         });
     }
 

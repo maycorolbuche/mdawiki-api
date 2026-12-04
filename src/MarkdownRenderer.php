@@ -13,7 +13,7 @@ final class MarkdownRenderer
 {
     private NormalizedArticleHtml $article;
 
-    public function __construct(private Database $db, private array $config, private ?WikiRenderer $migrationWiki)
+    public function __construct(private Database $db, private array $config)
     {
         $this->article = new NormalizedArticleHtml(
             $db,
@@ -30,7 +30,7 @@ final class MarkdownRenderer
             throw new HttpError(422, 'include_cycle', 'Inclusão circular ou profunda demais: ' . $slug);
         }
         $stack[] = $id;
-        $source = LegacyMarkdownConverter::withoutMarkdownTextSize($source);
+        $source = MarkdownSyntax::withoutTextSize($source);
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (is_file($autoload)) require_once $autoload;
         $converter = new GithubFlavoredMarkdownConverter([
@@ -284,11 +284,9 @@ final class MarkdownRenderer
         }
         $section = $options === 'parte=introducao' ? '!' : $fragment;
         $meta['includes'][] = [$row['slug'], $section];
-        $markdown = $this->migrationWiki === null || $row['source_format'] === 'markdown';
-        $source = MarkdownSyntax::section($row['source'] ?? '', $section, $markdown, includeSubsections: $options !== 'subsecoes=nao');
+        $source = MarkdownSyntax::section($row['source'] ?? '', $section, true, includeSubsections: $options !== 'subsecoes=nao');
         $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
-        $included = $markdown ? $this->render($source, $row['slug'], $templates, $stack)
-            : $this->migrationWiki->render($source, $row['slug'], templates: $templates, includeStack: $stack);
+        $included = $this->render($source, $row['slug'], $templates, $stack);
         $this->merge($meta, $included);
         return $included['html'];
     }

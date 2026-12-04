@@ -209,19 +209,12 @@ final class NormalizedPages
         return $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX]);
     }
 
-    // Used only by the offline conversion and rollback commands.
-    public function rebuildMigrationCache(string $slug, bool $migrateCategories = false): array
-    {
-        return $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX],
-            migration: true, migrateCategories: $migrateCategories);
-    }
-
     public function rebuildCacheIfStale(string $slug, string $cutoff): void
     {
         $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX], staleBefore: $cutoff);
     }
 
-    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, ?string $staleBefore = null, bool $migration = false, bool $migrateCategories = false): array
+    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, ?string $staleBefore = null): array
     {
         $pdo = $this->db->pdo;
         $ownsTransaction = !$pdo->inTransaction();
@@ -250,7 +243,6 @@ final class NormalizedPages
             } elseif (!$rebuild) {
                 $this->assertMarkdownFormat($body);
             }
-            $legacyRebuild = $migration && $page['source_format'] === 'wiki';
             $title = $rebuild ? $page['title'] : trim(is_string($body['title'] ?? null) ? $body['title'] : '');
             $source = $rebuild ? ($page['source'] ?? '') : ($body['source'] ?? null);
             if ($title === '' || mb_strlen($title ?? '') > 250) {
@@ -267,7 +259,6 @@ final class NormalizedPages
             $currentIds = array_map('strval', array_column($relations->categories((int) $page['id']), 'id'));
             $this->validateSource($source);
             if (!$rebuild) $source = $this->normalizeMarkdownLinks($source);
-            $legacyCategories = $legacyRebuild ? WikiRenderer::legacyCategories($source) : [];
             $categoryIds = $currentIds;
             if ($restore !== null && $body['category_ids'] !== null) {
                 $categoryIds = [];
@@ -290,18 +281,8 @@ final class NormalizedPages
                 }
                 unset($name);
                 $categoryIds = $relations->categoryIds($names);
-            } elseif ($restore !== null || $legacyCategories !== []) {
-                $categoryIds = $relations->categoryIds(array_column($legacyCategories, 'title'));
-                if ($migrateCategories) {
-                    $categoryIds = array_values(array_unique([...$currentIds, ...$categoryIds]));
-                }
-            }
-            if ($legacyRebuild && $migrateCategories) {
-                $source = WikiRenderer::withoutCategoryMarkup($source);
-            }
-            if ($migrateCategories && $source !== ($page['source'] ?? '')) {
-                $this->db->run('UPDATE pages SET source = ? WHERE id = ?', [$source, $page['id']]);
-                $page['source'] = $source;
+            } elseif ($restore !== null) {
+                $categoryIds = [];
             }
             $templateStore = new PageTemplates($this->db);
             $currentTemplates = $templateStore->load((int) $page['id']);
@@ -316,22 +297,16 @@ final class NormalizedPages
             $currentRedirect = $redirects->destination((int) $page['id']);
             $currentRedirectId = isset($currentRedirect['id']) ? (int) $currentRedirect['id'] : null;
             $redirectId = $currentRedirectId;
-            $legacyRedirect = $legacyRebuild ? PageRedirects::legacyDestination($source) : null;
             if ($restore !== null && $body['redirect_target_id'] !== null) {
                 $stored = $this->db->one('SELECT slug FROM pages WHERE id = ?', [$body['redirect_target_id']]);
                 if (!$stored) throw new HttpError(422, 'invalid_redirect', 'O destino desta revisão foi excluído.');
                 $redirectId = $redirects->validate($stored['slug'], (int) $page['id']);
             } elseif (!$rebuild && array_key_exists('redirect_slug', $body)) {
                 $redirectId = $redirects->validate($body['redirect_slug'], (int) $page['id']);
-            } elseif ($legacyRedirect !== null) {
-                $legacyTarget = NormalizedPageRepository::lookup($this->db, $legacyRedirect);
-                $redirectId = isset($legacyTarget['id']) && (int) $legacyTarget['id'] !== (int) $page['id'] ? (int) $legacyTarget['id'] : null;
             } elseif ($restore !== null) {
                 $redirectId = null;
             }
-            $rendered = $legacyRebuild
-                ? $this->renderer->render($source, $page['slug'], false, (int) $page['id'], $templates)
-                : $this->renderer->renderMarkdown($source, $page['slug'], $templates);
+            $rendered = $this->renderer->renderMarkdown($source, $page['slug'], $templates);
             $rendered['redirect_id'] = $redirectId;
             $edited = !$rebuild && ($new || $title !== $page['title'] || $source !== ($page['source'] ?? '')
                 || 'markdown' !== $page['source_format'] || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
