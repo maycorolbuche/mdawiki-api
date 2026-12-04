@@ -567,6 +567,14 @@ foreach (['desc' => [2, 1], 'asc' => [1, 2]] as $order => $counts) {
 }
 
 
+foreach (['asc' => ['/destino-ausente-secundario', '/destino-ausente'],
+    'desc' => ['/destino-ausente', '/destino-ausente-secundario']] as $order => $ids) {
+    $missingPages = $auth->handle('GET', $missingPagesRoute,
+        ['q' => 'destino-ausente', 'sort' => 'title', 'order' => $order], $origin);
+    check($missingPages->status === 200 && array_column($missingPages->body['data']['items'], 'id') === $ids,
+        'O catálogo administrativo deve ordenar os destinos pelo nome nos dois sentidos.');
+}
+
 $group = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
     'name' => 'Líder', 'terms' => ['Especialidade', 'especialidáde', 'LD1'],
 ], $csrf);

@@ -245,6 +245,7 @@ final class NormalizedPageRepository implements PageRepository
         $pageSize = 30;
         $page = max(1, (int) (filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
         $direction = ($query['order'] ?? null) === 'asc' ? 'ASC' : 'DESC';
+        $sort = ($query['sort'] ?? null) === 'title' ? "title $direction" : "reference_count $direction, title";
         $search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 250) : '';
         $from = ' FROM (' . $this->missingPagesQuery(withCount: true) . ') missing';
         $params = [];
@@ -255,7 +256,7 @@ final class NormalizedPageRepository implements PageRepository
         }
         $total = (int) $this->db->one('SELECT COUNT(*) AS total' . $from, $params)['total'];
         $page = min($page, max(1, (int) ceil($total / $pageSize)));
-        $rows = $this->db->rows('SELECT *' . $from . " ORDER BY reference_count $direction, title, id LIMIT ? OFFSET ?",
+        $rows = $this->db->rows('SELECT *' . $from . " ORDER BY $sort, id LIMIT ? OFFSET ?",
             [...$params, $pageSize, ($page - 1) * $pageSize]);
         return ['items' => self::withMissingPageSlugs($rows), 'total' => $total, 'page' => $page, 'page_size' => $pageSize];
     }
