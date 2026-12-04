@@ -26,7 +26,7 @@ final class NormalizedPages
 
     private function version(?array $page): string
     {
-        return $page === null ? '' : hash('sha256', serialize([$page['id'], $page['title'], $page['source'], $page['source_format'], $page['updated_at'], $page['updated_by'],
+        return $page === null ? '' : hash('sha256', serialize([$page['id'], $page['title'], $page['source'], 'markdown', $page['updated_at'], $page['updated_by'],
             array_column((new PageRelations($this->db))->categories((int) $page['id']), 'id'),
             (new PageTemplates($this->db))->load((int) $page['id']),
             (new PageRedirects($this->db))->destination((int) $page['id'])['id'] ?? null]));
@@ -309,7 +309,7 @@ final class NormalizedPages
             $rendered = $this->renderer->renderMarkdown($source, $page['slug'], $templates);
             $rendered['redirect_id'] = $redirectId;
             $edited = !$rebuild && ($new || $title !== $page['title'] || $source !== ($page['source'] ?? '')
-                || 'markdown' !== $page['source_format'] || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
+                || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
             if ($edited) {
                 $templateStore->save((int) $page['id'], $currentTemplates, $templates);
                 $number++;
@@ -319,12 +319,11 @@ final class NormalizedPages
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)',
                     [$page['id'], $number, $page['slug'], $title, $source, $rendered['html'], json_encode($categoryIds, JSON_THROW_ON_ERROR), PageTemplates::json($templates), $redirectId,
                      $page['is_searchable'], 1, $user['ID'], $now]);
-                $this->db->run('UPDATE pages SET title = ?, source = ?, source_format = ?, updated_at = ?, updated_by = ? WHERE id = ?',
-                    [$title, $source, 'markdown', $now, $user['ID'], $page['id']]);
+                $this->db->run('UPDATE pages SET title = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+                    [$title, $source, $now, $user['ID'], $page['id']]);
                 (new Disambiguations($this->db))->syncPage((int) $page['id']);
                 $page['title'] = $title;
                 $page['source'] = $source;
-                $page['source_format'] = 'markdown';
                 $page['updated_at'] = $now;
                 $page['updated_by'] = $user['ID'];
             }

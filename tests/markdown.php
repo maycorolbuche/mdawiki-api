@@ -12,8 +12,8 @@ function check(bool $condition, string $message): void
 }
 
 $db = new Database(new PDO('sqlite::memory:'));
-$db->pdo->exec("CREATE TABLE pages (id INTEGER PRIMARY KEY, identifier TEXT, slug TEXT, source TEXT, source_format TEXT, is_searchable INT, kind TEXT);
-    INSERT INTO pages VALUES (1, 'alvo', 'Alvo', 'Introdução.' || char(10) || '## À Pé Firme' || char(10) || 'Seção.', 'markdown', 1, 'article');
+$db->pdo->exec("CREATE TABLE pages (id INTEGER PRIMARY KEY, identifier TEXT, slug TEXT, source TEXT, is_searchable INT, kind TEXT);
+    INSERT INTO pages VALUES (1, 'alvo', 'Alvo', 'Introdução.' || char(10) || '## À Pé Firme' || char(10) || 'Seção.', 1, 'article');
     CREATE TABLE page_templates (page_id INTEGER, template TEXT, meta TEXT);
     CREATE TABLE wiki_markup_rules (rule_key TEXT, name TEXT, source_pattern TEXT, html_pattern TEXT, handler TEXT, position INT, scope TEXT);");
 
@@ -80,7 +80,7 @@ $rendered = $wiki->renderMarkdown($converted, 'Teste');
 check(str_contains($rendered['html'], '<strong>Joel:</strong> 2:12-31')
     && trim($rendered['text']) === 'Joel: 2:12-31',
     'A referência deve conservar o negrito e entrar no índice sem asteriscos.');
-$db->pdo->exec("INSERT INTO pages VALUES (2, 'secoes', 'Seções', '## Desbravadores' || char(10) || 'Abertura.' || char(10) || '### Líder' || char(10) || 'Subseção.', 'markdown', 1, 'article')");
+$db->pdo->exec("INSERT INTO pages VALUES (2, 'secoes', 'Seções', '## Desbravadores' || char(10) || 'Abertura.' || char(10) || '### Líder' || char(10) || 'Subseção.', 1, 'article')");
 $converted = "::incluir[/Seções#desbravadores]{subsecoes=nao}\n";
 $included = $wiki->renderMarkdown($converted, 'Teste');
 check(str_contains($included['html'], 'Abertura.') && !str_contains($included['html'], 'Subseção.')
@@ -153,7 +153,7 @@ check(substr_count($rendered['html'], '<table>') === 2 && count($rendered['image
     && str_contains($rendered['html'], '<td>Legenda</td>')
     && str_contains($rendered['html'], 'Primeira linha <br> Segunda linha'),
     'Tabelas consecutivas devem preservar a imagem, sua legenda e as quebras dentro da célula.');
-$db->pdo->exec("INSERT INTO pages VALUES (21, 'foto-legada', 'Foto-Legada', '{{Imagem:Direta}}', 'wiki', 1, 'article')");
+$db->pdo->exec("INSERT INTO pages VALUES (21, 'foto-legada', 'Foto-Legada', '{{Imagem:Direta}}', 1, 'article')");
 $included = $wiki->renderMarkdown('::incluir[/Foto-Legada]', 'Teste');
 check($included['image_refs'] === [] && str_contains($included['html'], '{{Imagem:Direta}}'),
     'A inclusão em Markdown deve preservar o texto literal de uma macro wiki.');

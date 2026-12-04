@@ -50,24 +50,20 @@ final class WikiRenderer
             if (in_array($id,$stack,true)) throw new HttpError(422,'include_cycle','Inclusão circular: '.$name);
             if ($this->config['normalized_editor'] ?? false) {
                 $row = NormalizedPageRepository::lookup($this->db, $name);
-                $p = $row && $row['is_searchable']
-                    && $row['kind'] !== 'system' ? ['CONTEUDO_CODE' => $row['source']] : null;
-            } else {
-                $p=$this->db->one("SELECT CONTEUDO_CODE FROM PAGINAS WHERE IDENT = ? AND BUSCA = 'S' AND COALESCE(NIVEL,1) <= ? AND IDENT NOT LIKE 'page@%'",[$id,(int)$this->config['public_max_level']]);
-            }
-            if (!$p) return '<strong>Página incluída não encontrada: '.self::e($name).'</strong>';
-            $text=$p['CONTEUDO_CODE'] ?? '';
-            if (($row['source_format'] ?? 'wiki') === 'markdown') {
+                if (!$row || !$row['is_searchable'] || $row['kind'] === 'system' || $row['kind'] === 'image') {
+                    return '<strong>Página incluída não encontrada: '.self::e($name).'</strong>';
+                }
+                $text = $row['source'] ?? '';
                 $token = 'mdawikiinclude' . bin2hex(random_bytes(12));
                 $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
                 $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true, includeSubsections: false), $row['slug'], $templates, $stack);
                 return $token;
             }
+            $p=$this->db->one("SELECT CONTEUDO_CODE FROM PAGINAS WHERE IDENT = ? AND BUSCA = 'S' AND COALESCE(NIVEL,1) <= ? AND IDENT NOT LIKE 'page@%'",[$id,(int)$this->config['public_max_level']]);
+            if (!$p) return '<strong>Página incluída não encontrada: '.self::e($name).'</strong>';
+            $text=$p['CONTEUDO_CODE'] ?? '';
             if ($section==='!') $text=explode('==',$text,2)[0];
             elseif ($section!=='') { $parts=explode('=='.$section.'==',$text,2); $text=explode('==',$parts[1] ?? '',2)[0]; }
-            if (isset($row['id']) && ($section === '' || $section === '!')) {
-                $text = PageTemplates::renderSource((new PageTemplates($this->db))->load((int) $row['id']), $biographies, $row['slug']) . $text;
-            }
             return $this->includes($text,[...$stack,$id], $biographies, $markdown);
         },$source);
     }
