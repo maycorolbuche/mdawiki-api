@@ -18,7 +18,7 @@ final class PageRelations
     public function replace(int $pageId, string $source, array $rendered, ?array $categoryIds = null): void
     {
         foreach (['page_categories', 'page_links', 'page_missing_links', 'page_external_links', 'page_redirects', 'page_includes',
-            'page_markup_index', 'page_headings', 'page_images', 'page_videos'] as $table) {
+            'page_headings', 'page_images', 'page_videos'] as $table) {
             $this->db->run("DELETE FROM {$table} WHERE page_id = ?", [$pageId]);
         }
 
@@ -59,10 +59,6 @@ final class PageRelations
                 $this->db->run('INSERT INTO page_includes (page_id, target_page_id, position, section_anchor) VALUES (?, ?, ?, ?)',
                     [$pageId, $id, $i + 1, self::field($section)]);
             }
-        }
-        foreach ($rendered['templates'] as $i => $template) {
-            $this->db->run('INSERT INTO page_markup_index (page_id, position, template_key, template_source) VALUES (?, ?, ?, ?)',
-                [$pageId, $i + 1, self::field(Database::id($template)), self::field('{{' . $template . '}}')]);
         }
         foreach ($rendered['headings'] as $i => $heading) {
             $this->db->run('INSERT INTO page_headings (page_id, position, title, heading_key, anchor, heading_level)

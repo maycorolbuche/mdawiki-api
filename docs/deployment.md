@@ -43,7 +43,7 @@ A saída informa o progresso e identifica as páginas com falha. O comando conti
 
 ### Templates estruturados
 
-Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration reaproveita o índice anterior como `page_markup_index`, usado pelo reprocessamento quando uma imagem é cadastrada. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
+Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration preserva o índice anterior em `page_markup_index`. O processamento de páginas deixou de preencher esse índice e o upload de imagens usa os vínculos em `page_images`. A tabela antiga permanece nesta etapa, com limpeza das linhas vinculadas apenas na exclusão de páginas, conforme exige a chave estrangeira. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
 
 A migration altera apenas a estrutura. Os códigos legados presentes em páginas e revisões continuam no texto e continuam sendo renderizados. A conversão do acervo será tratada em uma etapa própria. Desambiguação, Mais Links, Referências e os demais templates seguem o fluxo legado.
 
