@@ -71,7 +71,7 @@ foreach ([
     'paginas_sem_categoria' => ['Categoria-Catalogo'],
     'imagens' => ['Sample', 'Faltando'],
     'imagens_inexistentes' => ['Faltando'],
-    'links_inexistentes' => ['nao-criada'],
+    'links_inexistentes' => ['Não-criada'],
     'videos' => ['EspéciAlidade-Teste'],
 ] as $type => $expected) {
     $result = $normalized->catalog(['type' => $type]);
@@ -80,6 +80,15 @@ foreach ([
     sort($actual);
     check($actual === $expected, 'Resultados inesperados no catálogo ' . $type);
 }
+$db->exec("INSERT INTO page_links (page_id, target_page_id, position) VALUES (1, 202, 1)");
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text)
+    VALUES (202, '/nao-criada', 1, 'Não criada'), (1, '/oculta-catalogo', 2, 'Oculta')");
+$missingPage = $normalized->missingPage('Não-criada');
+check($missingPage['title'] === 'Não criada' && array_column($missingPage['mentions'], 'slug') === ['EspéciAlidade-Teste'],
+    'Página sem registro deve usar o título do slug e receber apenas menções públicas.');
+$missingPage = $normalized->missingPage('Oculta-Catalogo');
+check($missingPage['title'] === 'Oculta catálogo' && array_column($missingPage['mentions'], 'slug') === ['EspéciAlidade-Teste'],
+    'Página indisponível deve usar o título cadastrado e reunir menções sem duplicar artigos.');
 check($normalized->catalog(['type' => 'paginas', 'limit' => 1])['next_offset'] === 1, 'Paginar o catálogo público.');
 $publicImages = array_column($normalized->catalog(['type' => 'imagens'])['items'], null, 'slug');
 check($publicImages['Sample']['image'] === 'https://api.example.test/media/' . $key

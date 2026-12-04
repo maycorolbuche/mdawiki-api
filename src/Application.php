@@ -142,7 +142,9 @@ final class Application
                         $details['lookup'] = $repository->diagnose($slug);
                     }
                 }
-                return new Response(404, ['error' => ['code' => 'not_found', 'message' => 'Artigo não encontrado ou não disponível para consulta pública.', 'details' => $details]], $headers);
+                $error = ['code' => 'not_found', 'message' => 'Artigo não encontrado ou não disponível para consulta pública.', 'details' => $details];
+                if ($repository instanceof NormalizedPageRepository) $error['page'] = $repository->missingPage($slug);
+                return new Response(404, ['error' => $error], $headers);
             }
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota da API não encontrada. O banco de dados não foi consultado.', 'details' => ['layer' => 'routing', 'method' => $method, 'path' => $path, 'database' => 'not_checked', 'routes' => $this->routes()]]], $headers);
         } catch (Throwable $error) {

@@ -94,7 +94,7 @@ final class Features
                 default => throw new HttpError(404,'route_not_found','Rota não encontrada.'),
             };
             return new Response(200,['data'=>$data]);
-        } catch (HttpError $e) { return new Response($e->status,['error'=>['code'=>$e->errorCode,'message'=>$e->getMessage()]]); }
+        } catch (HttpError $e) { return new Response($e->status,['error'=>['code'=>$e->errorCode,'message'=>$e->getMessage()] + $e->context]); }
     }
     private function slug(string $slug): string {
         if ($slug==='' || mb_strlen($slug)>250 || preg_match('~[/\\\\\x00-\x1f\x7f?#]~',$slug)) throw new HttpError(422,'invalid_slug','Endereço inválido.'); return $slug;
@@ -104,7 +104,7 @@ final class Features
         if ($this->config['normalized_read_only'] ?? false) {
             $repo = NormalizedPageRepository::forPublicRequests($this->db, $this->config);
             $row = $repo->find($slug);
-            if ($row === null) throw new HttpError(404, 'not_found', 'Página não encontrada.');
+            if ($row === null) throw new HttpError(404, 'not_found', 'Página não encontrada.', ['page' => $repo->missingPage($slug)]);
             return (new Application(static fn () => $repo, $this->config))->present($row) + ['is_public' => true];
         }
         $p=$this->pages->source($slug);
