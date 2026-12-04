@@ -25,7 +25,11 @@ final class NormalizedPageRebuild
             foreach ($rows as $row) {
                 $after = (int) $row['id'];
                 try {
-                    $pages->rebuildCache($row['slug'], $migrateCategories);
+                    if ($migrateCategories) {
+                        $pages->rebuildMigrationCache($row['slug'], true);
+                    } else {
+                        $pages->rebuildCache($row['slug']);
+                    }
                     $processed++;
                 } catch (\Throwable $error) {
                     $failed++;

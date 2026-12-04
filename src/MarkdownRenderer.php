@@ -13,7 +13,7 @@ final class MarkdownRenderer
 {
     private NormalizedArticleHtml $article;
 
-    public function __construct(private Database $db, private array $config, private WikiRenderer $wiki)
+    public function __construct(private Database $db, private array $config, private ?WikiRenderer $migrationWiki)
     {
         $this->article = new NormalizedArticleHtml(
             $db,
@@ -284,11 +284,11 @@ final class MarkdownRenderer
         }
         $section = $options === 'parte=introducao' ? '!' : $fragment;
         $meta['includes'][] = [$row['slug'], $section];
-        $markdown = ($row['source_format'] ?? 'wiki') === 'markdown';
+        $markdown = $this->migrationWiki === null || $row['source_format'] === 'markdown';
         $source = MarkdownSyntax::section($row['source'] ?? '', $section, $markdown, includeSubsections: $options !== 'subsecoes=nao');
         $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
         $included = $markdown ? $this->render($source, $row['slug'], $templates, $stack)
-            : $this->wiki->render($source, $row['slug'], templates: $templates, includeStack: $stack);
+            : $this->migrationWiki->render($source, $row['slug'], templates: $templates, includeStack: $stack);
         $this->merge($meta, $included);
         return $included['html'];
     }
