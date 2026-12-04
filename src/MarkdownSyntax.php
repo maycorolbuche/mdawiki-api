@@ -26,6 +26,27 @@ final class MarkdownSyntax
         return implode("\n", $lines);
     }
 
+    public static function normalizeWikiLinks(string $source, callable $resolve): string
+    {
+        if (!str_contains($source, '[[')) return $source;
+        return self::lines($source, static function (string $line) use ($resolve): string {
+            if (preg_match('/^(?: {4}|\t)/', $line)) return $line;
+            return preg_replace_callback(
+                <<<'REGEX'
+~(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)(*SKIP)(*F)|(?<!\\)(?<!\[)\[\[([^\[\]]+)\]\](?!\]|\()~u
+REGEX,
+                static function (array $match) use ($resolve): string {
+                    try {
+                        return LegacyMarkdownConverter::wikiLink($match[2], $resolve);
+                    } catch (\InvalidArgumentException) {
+                        return $match[0];
+                    }
+                },
+                $line
+            );
+        });
+    }
+
     public static function section(string $source, string $section, bool $markdown, bool $includeSubsections = true): string
     {
         if ($section === '') return $source;
