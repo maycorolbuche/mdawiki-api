@@ -176,7 +176,7 @@ final class NormalizedPageRepository implements PageRepository
                     AND target.kind NOT IN ('image', 'system') AND target.slug NOT LIKE '@%'",
             'paginas' => $pages,
             'categorias' => $pages . ' AND EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)',
-            'paginas_sem_categoria' => $pages . ' AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)',
+            'paginas_sem_categoria' => $pages . ' AND ' . PageRelations::UNCATEGORIZED_ARTICLE,
             'imagens' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title, i.meta, f.size_bytes, f.storage_key
                 FROM images i LEFT JOIN files f ON f.id = i.file_id WHERE i.access_level_id <= ?',
             'imagens_inexistentes' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title

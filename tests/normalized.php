@@ -68,7 +68,7 @@ $db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id) V
 foreach ([
     'paginas' => ['Categoria-Catalogo', 'EspéciAlidade-Teste'],
     'categorias' => ['Categoria-Catalogo'],
-    'paginas_sem_categoria' => ['Categoria-Catalogo'],
+    'paginas_sem_categoria' => [],
     'imagens' => ['Sample', 'Faltando'],
     'imagens_inexistentes' => ['Faltando'],
     'links_inexistentes' => ['Não-criada'],
@@ -80,6 +80,19 @@ foreach ([
     sort($actual);
     check($actual === $expected, 'Resultados inesperados no catálogo ' . $type);
 }
+$db->exec('SAVEPOINT uncategorized_catalog');
+$db->exec("UPDATE pages SET source = 'Texto de categoria' WHERE id = 201");
+$db->exec("INSERT INTO pages (id, identifier, slug, title, is_searchable, kind, source) VALUES
+    (204, 'artigo-sem-categoria', 'Artigo-Sem-Categoria', 'Artigo sem categoria', 1, 'article', 'Texto'),
+    (205, 'atalho-sem-categoria', 'Atalho-Sem-Categoria', 'Atalho sem categoria', 1, 'article', 'Texto de redirecionamento'),
+    (206, 'vazia-sem-categoria', 'Vazia-Sem-Categoria', 'Vazia sem categoria', 1, 'article', CONCAT(CHAR(9), CHAR(10), ' '))");
+$db->exec('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (205, 204, 1)');
+$publicUncategorized = $normalized->catalog(['type' => 'paginas_sem_categoria']);
+$adminUncategorized = (new MDAWiki\AdminPages(new MDAWiki\Database($db)))->list(['uncategorized' => '1']);
+check(array_column($publicUncategorized['items'], 'slug') === ['Artigo-Sem-Categoria']
+    && array_column($adminUncategorized['items'], 'slug') === ['Artigo-Sem-Categoria'],
+    'As listas devem excluir categorias, artigos categorizados, redirecionamentos e fontes vazias.');
+$db->exec('ROLLBACK TO SAVEPOINT uncategorized_catalog');
 $db->exec("INSERT INTO page_links (page_id, target_page_id, position) VALUES (1, 202, 1)");
 $db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text)
     VALUES (202, '/nao-criada', 1, 'Não criada'), (1, '/oculta-catalogo', 2, 'Oculta')");
