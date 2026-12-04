@@ -16,6 +16,8 @@ $db->exec('USE normalized_test');
 $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
+check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false,
+    'O schema novo deve funcionar sem a coluna de formato.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
 $db->exec('ALTER TABLE page_revisions DROP COLUMN source_format');
 
@@ -68,6 +70,14 @@ check($db->query("SHOW TABLES WHERE Tables_in_normalized_test = 'page_markup_ind
 check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
     && (int) $db->query('SELECT COUNT(*) FROM page_images WHERE page_id = 1 AND image_id = 1')->fetchColumn() === 1,
     'Remover o índice legado deve preservar a página e o vínculo de imagem.');
+$db->exec("UPDATE pages SET source_format = 'markdown' WHERE id = 1");
+$dropSourceFormat = file_get_contents(__DIR__ . '/../migrations/011_drop_pages_source_format.sql');
+$db->exec($dropSourceFormat);
+$db->exec($dropSourceFormat);
+check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false
+    && $db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && (int) $db->query('SELECT COUNT(*) FROM page_images WHERE page_id = 1 AND image_id = 1')->fetchColumn() === 1,
+    'A migration deve preservar o conteúdo e os vínculos e permitir reexecução.');
 $db->exec('DELETE FROM page_images WHERE page_id = 1 AND image_id = 1');
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');

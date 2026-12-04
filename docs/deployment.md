@@ -1,6 +1,6 @@
 # Publicar a API independente
 
-O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Em seguida, aplique as migrations 002, 005 e 008 antes de iniciar a API. Os arquivos `tests/schema.*.sql` são exclusivos dos testes.
+O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Em seguida, aplique as migrations 002 e 005 antes de iniciar a API. Os arquivos `tests/schema.*.sql` são exclusivos dos testes.
 
 1. Instale PHP 8.2+ com PDO MySQL, mbstring, DOM, sessões e suporte a imagens. Rode `composer install --no-dev --optimize-autoloader` e publique também `vendor/`.
 2. A raiz HTTP deve ser **somente `public/`**. Preserve `.env`, `var/` e o acervo entre deploys. A conta MySQL agora precisa de SELECT, INSERT, UPDATE e DELETE nas tabelas existentes; não precisa de ALTER/CREATE.
@@ -57,3 +57,7 @@ php bin/rebuild-normalized-pages.php
 ```
 
 As rotinas de conversão de páginas, revisões, categorias, templates e redirecionamentos pertencem às versões anteriores da API. Para recuperar um acervo ainda em wiki, use a versão correspondente em uma cópia da base até concluir a conversão.
+
+### Remover a coluna de formato das páginas
+
+Em bases existentes, faça backup e publique primeiro a versão da API que já funciona sem `pages.source_format`. Depois de substituir as instâncias anteriores, execute [a migration 011](../migrations/011_drop_pages_source_format.sql). A coluna já está ausente nas instalações novas. Antes de voltar para uma versão que ainda exige a coluna, restaure-a a partir do backup.
