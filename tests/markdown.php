@@ -206,10 +206,30 @@ $honor = [[
     'meta' => ['area_code' => 'AA', 'code' => '10', 'level' => '1', 'year' => '1938',
         'origin_institution' => 'Associação Geral', 'is_obsolete' => false, 'master' => false],
 ]];
+$db->pdo->exec('ALTER TABLE wiki_markup_rules RENAME TO retired_wiki_rules');
 $rendered = $wiki->renderMarkdown("Introdução.\n\n1. Requisito", 'Floricultura', $honor);
 check(preg_match('~</template>\s*</no_text>\s*<p>Introdução\.</p>~u', $rendered['html']) === 1
     && str_contains($rendered['html'], '<li>Requisito</li>'),
     'A ficha da especialidade deve preceder o corpo Markdown sem linhas em branco do renderizador wiki.');
+
+check($rendered['image_refs'][0]['template'] === 'S' && str_contains($rendered['html'], 'AA-010'),
+    'O emblema da ficha deve manter a referência de template e o código formatado.');
+$person = [['template' => 'person', 'meta' => [
+    'birth_date' => '1980', 'death_date' => '', 'positions' => [[
+        'title' => 'Diretor de [[Alvo|Ministério]]', 'start_date' => '2024', 'end_date' => '',
+        'predecessor' => 'Pessoa ausente', 'successor' => '',
+    ]],
+]]];
+$rendered = $wiki->renderMarkdown('Texto.', 'Pessoa', $person);
+check(str_contains($rendered['html'], '2024 – atual')
+    && str_contains($rendered['html'], 'link_nok text-danger')
+    && str_contains($rendered['html'], 'Ministério</a>')
+    && str_contains($rendered['html'], 'style="width:100%;max-width:100%;height:auto"')
+    && $rendered['image_refs'][0]['name'] === 'Pessoa'
+    && str_contains($rendered["html"], MDAWiki\Media::MISSING_IMAGE)
+    && $rendered['text'] === 'Texto.',
+    'A ficha deve resolver foto e cargos sem regras wiki, mantendo o corpo como texto indexado.');
+$db->pdo->exec('ALTER TABLE retired_wiki_rules RENAME TO wiki_markup_rules');
 
 $db->pdo->exec("CREATE TABLE page_revisions (
     id INTEGER PRIMARY KEY, page_id INT, revision_number INT, source TEXT, rendered_html TEXT, source_format TEXT);
