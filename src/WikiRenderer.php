@@ -38,9 +38,9 @@ final class WikiRenderer
         foreach (['url','url_mini','url_cp'] as $key) if (!empty($file[$key])) { $file[$key]=$this->mediaUrl($file[$key]);$base=rtrim($this->config['media_public_url'],'/').'/';if (str_starts_with($file[$key],$base)) $file[$key]=substr($file[$key],strlen($base)); }
         return ['IMAGEM'=>json_encode($file,JSON_UNESCAPED_UNICODE)];
     }
-    public function renderMarkdown(string $source, string $slug, array $templates = [], array $stack = [], bool $migration = false): array
+    public function renderMarkdown(string $source, string $slug, array $templates = [], array $stack = []): array
     {
-        return (new MarkdownRenderer($this->db, $this->config, $migration ? $this : null))->render($source, $slug, $templates, $stack);
+        return (new MarkdownRenderer($this->db, $this->config))->render($source, $slug, $templates, $stack);
     }
 
     public function includes(string $source, array $stack=[], array &$biographies = [], array &$markdown = []): string {
@@ -60,7 +60,7 @@ final class WikiRenderer
             if (($row['source_format'] ?? 'wiki') === 'markdown') {
                 $token = 'mdawikiinclude' . bin2hex(random_bytes(12));
                 $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
-                $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true, includeSubsections: false), $row['slug'], $templates, $stack, migration: true);
+                $markdown[$token] = $this->renderMarkdown(MarkdownSyntax::section($text, $section, true, includeSubsections: false), $row['slug'], $templates, $stack);
                 return $token;
             }
             if ($section==='!') $text=explode('==',$text,2)[0];
@@ -72,11 +72,6 @@ final class WikiRenderer
         },$source);
     }
     public const CATEGORY_MARKUP = '~{{Categorias?:([^{}]*)}}~iu';
-
-    public static function withoutCategoryMarkup(string $source): string
-    {
-        return preg_replace(self::CATEGORY_MARKUP, '', $source);
-    }
 
     public static function legacyCategories(string $source): array
     {
@@ -121,9 +116,8 @@ final class WikiRenderer
         $id = Database::id($slug);
         if (in_array($id, $includeStack, true)) throw new HttpError(422, 'include_cycle', 'Inclusão circular: ' . $slug);
         $markdown = [];
-        $source=LegacyMarkdownConverter::withoutLegacyTextSize(
-            $this->includes($source,[...$includeStack, $id], $biographies, $markdown)
-        );
+        $source = $this->includes($source, [...$includeStack, $id], $biographies, $markdown);
+        $source = preg_replace('~\[codigo\].*?\[/codigo\](*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|\{\{(?:TamanhoTexto:[^{}\r\n]*|/TamanhoTexto)\}\}~isu', '', $source);
         $meta=['categories'=>[],'links'=>[],'external_links'=>[],'includes'=>[],'templates'=>[],'images'=>[],'image_refs'=>[],'videos'=>[],'headings'=>[],'redirect'=>null];
         $meta['categories'] = self::legacyCategories($source);
         preg_match_all('~{{([^{}]+)}}~u',$source,$templates); $meta['templates']=$templates[1];

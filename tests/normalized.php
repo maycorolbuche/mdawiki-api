@@ -758,36 +758,6 @@ check($byRevision[$categorized->body['data']['revision']]['categories'] === [
 ], 'O histórico deve mostrar as categorias da revisão, mesmo após alterações.');
 check($byRevision[$cleared->body['data']['revision']]['categories'] === [],
     'O histórico deve preservar uma lista de categorias vazia.');
-$migrationPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'editor-de-categorias'")->fetchColumn();
-$db->prepare('UPDATE page_revisions SET source = ?, category_ids = NULL WHERE page_id = ? AND revision_number = 1')
-    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki('{{Categorias:Categoria Histórica}}Texto'), $migrationPageId]);
-$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?")
-    ->execute(["Antes\r\n{{Categorias:Atividades do Acervo}}\r\nDepois{{Categoria:}}", $migrationPageId]);
-$revisionMetadata = "SELECT id, revision_number, created_by, created_at FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY id";
-$beforeMetadata = $db->query($revisionMetadata)->fetchAll(PDO::FETCH_ASSOC);
-$db->exec("UPDATE page_revisions SET category_ids = NULL WHERE page_id = $migrationPageId AND revision_number = 3");
-$migrationDb = new MDAWiki\Database($db);
-check(MDAWiki\NormalizedCategoryMigration::run($migrationDb) === 0, 'A migração de categorias deve terminar sem falhas.');
-$migratedEditor = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
-check($migratedEditor['source'] === "Antes\r\n\r\nDepois"
-    && array_column($migratedEditor['categories'], 'title') === ['Categoria Nova', 'Atividades do Acervo'],
-    'A migração deve manter o texto restante e combinar os vínculos atuais e legados.');
-$migratedRows = $db->query("SELECT revision_number, source, category_ids FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY revision_number")->fetchAll(PDO::FETCH_ASSOC);
-$historicalCategoryId = (string) $db->query("SELECT id FROM pages WHERE identifier = 'categoria-historica'")->fetchColumn();
-check($migratedRows[0]['source'] === 'Texto'
-    && json_decode($migratedRows[0]['category_ids'], true) === [$historicalCategoryId],
-    'A migração deve persistir as categorias extraídas da própria revisão antiga.');
-check($migratedRows[2]['category_ids'] === '[]', 'Revisões legadas sem categorias devem receber a lista vazia.');
-check($beforeMetadata === $db->query($revisionMetadata)->fetchAll(PDO::FETCH_ASSOC),
-    'A migração deve preservar os IDs, autores e datas do histórico.');
-check(MDAWiki\NormalizedCategoryMigration::run($migrationDb) === 0, 'A migração deve poder ser repetida.');
-check($migratedRows === $db->query("SELECT revision_number, source, category_ids FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY revision_number")->fetchAll(PDO::FETCH_ASSOC)
-    && $migratedEditor === $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'],
-    'Reexecutar a migração deve manter os vínculos e as revisões já convertidos.');
-
 $templatePage = '/v1/pages/Modelo-Estruturado';
 $personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
     'birth_date' => '1827-11-26', 'death_date' => '1915-07-16', 'achievements' => ['Feito antigo'],
@@ -921,163 +891,14 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     }
 }
 
-$legacy = "Introdução\n{{Especialidade:\nClube= AVT|Area=AM|Cod=005|Icone=Sample}}\n{{Especialidade Obsoleta}}\n"
-    . "{{Biografia:Foto=Sample|Nascimento=26 de novembro de 1827|Cargo=Diretor|Mandato=2001 a 2003}}\n{{Outro:fica}}";
-[$clean, $structured] = MDAWiki\NormalizedTemplateMigration::extract($legacy, []);
-check(!str_contains($clean, '{{Especialidade') && !str_contains($clean, '{{Biografia')
-    && str_contains($clean, '{{Outro:fica}}'), 'Somente a marcação dos templates desta fase deve ser retirada.');
-check(array_column($structured, 'template') === ['adventurer_honor', 'person']
-    && $structured[0]['meta']['is_obsolete'] && $structured[0]['meta']['code'] === '5'
-    && $structured[1]['meta']['birth_date'] === '1827-11-26'
-    && $structured[1]['meta']['positions'][0]['end_date'] === '2003', 'Os dados legados devem ir para os templates estruturados.');
-[, $legacyDates] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Biografia:Nascimento=1º de junho de 1862|Morte=?|Cargo=Atual,Anterior,Primeiro|Mandato=1901-Atual,1871-1874 (1º mandato),Atual}}', []);
-$person = $legacyDates[0]['meta'];
-check($person['birth_date'] === '1862-06-01' && $person['death_date'] === ''
-    && array_column($person['positions'], 'start_date') === ['1901', '1871', '']
-    && array_column($person['positions'], 'end_date') === ['', '1874', ''],
-    'Datas ordinais, desconhecidas e mandatos em aberto devem ser migrados.');
-[, $legacyHonor] = MDAWiki\NormalizedTemplateMigration::extract(
-    "{{Especialidade:Area=AR|Nivele=2|Ano=1961\n Origem = Associação Geral}}", []);
-check($legacyHonor[0]['meta']['level'] === '2' && $legacyHonor[0]['meta']['year'] === '1961'
-    && $legacyHonor[0]['meta']['origin_institution'] === 'Associação Geral',
-    'Deve reconhecer o erro de grafia de Nível e a quebra de linha sem pipe.');
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Area=AR|Nivel=5}}', []);
-    throw new \LogicException('Nível fora da faixa deve interromper a migração.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), 'pathfinder_honor') && str_contains($error->getMessage(), '"level":"5"'),
-        'O diagnóstico deve incluir o tipo e o valor convertido.');
-}
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Biografia:Nascimento=Alonzo Jones}}', []);
-    throw new \LogicException('Data sem interpretação segura deve interromper a migração.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), 'Nascimento') && str_contains($error->getMessage(), 'Alonzo Jones'),
-        'O diagnóstico da data deve incluir o campo e o valor.');
-}
-$reportedTemplateCases = [
-    ['Alonzo-Jones', null, '{{Biografia:Nascimento=Alonzo Jones}}', ['birth_date' => '1850']],
-    ['Battle-Creek-College', 18, '{{Biografia:Fundação=1874|Nascimento=1900}}', ['birth_date' => '1900']],
-    ['Especialidade-de-Astronomia', 17, '{{Especialidade:Nivel=2---}}', ['level' => '2']],
-    ['Especialidade-de-Aventuras-com-Cristo', 12,
-        "{{Especialidade:Area=AM ?|Cod=016 ?|Icone=AM016 ?|Origem=Associação\r\nGeral|Nivel=1 ?|Ano=1989 ?}}",
-        ['area_code' => 'AM', 'code' => '16', 'icon' => 'AM016', 'origin_institution' => 'Associação Geral',
-            'level' => '1', 'year' => '1989']],
-    ['Especialidade-de-Boa-Conduta-Escolar', 2, '{{Especialidade:Cód.=048}}', ['code' => '48']],
-    ['Especialidade-de-Desenho-e-Pintura', 2, '{{Especialidade:Area=HM|Possui}}', ['area_code' => 'HM']],
-    ['Especialidade-de-Ecologia', 22, "{{Especialidade:Area=EN\r\n?|Origem=Associação Geral ?}}",
-        ['area_code' => 'EN', 'origin_institution' => 'Associação Geral']],
-    ['Especialidade-de-Fanfarra', 2, '{{Especialidade:Area=AR DJYENSMDJFET4|Cod=071}}',
-        ['area_code' => 'AR', 'code' => '71']],
-    ['Especialidade-de-Mamíferos', 11, '{{Especialidade:Nivel=100|Cod=010}}', ['level' => '', 'code' => '10']],
-    ['Especialidade-de-Mordomia', 13, '{{Especialidade:Ano=1986 ?}}', ['year' => '1986']],
-    ['Especialidade-de-Mountain-Biking', null, '{{Especialidade:Nivel=5|Cod=063}}', ['level' => '', 'code' => '63']],
-    ['Especialidade-de-Nós-e-Amarras', 15, "{{Especialidade:Ano=1975\r\n?}}", ['year' => '1975']],
-    ['Especialidade-de-Temperança', 17, '{{Especialidade:Nivel=3 ?}}', ['level' => '3']],
-    ['Estudos-da-Natureza-aventureiros', 5, '{{Especialidade:Clube=AVT|Area=EN|Cod=EN019|Icone=Insetos}}',
-        ['area_code' => 'EN', 'code' => '', 'icon' => 'Insetos']],
-    ['Harry-Fenner', 11, "{{Biografia:Nascimento=1862|O Registro Histórico\r\nTexto legado.}}", ['birth_date' => '1862']],
-    ['Luther-Warren', null, '{{Biografia:Crédito da imagem=Crédito: Centro de Pesquisa Adventista.|Nascimento=1864}}',
-        ['birth_date' => '1864']],
-];
-$reportedTemplateCases[] = ['Especialidade-de-Mamíferos', 12, '{{Especialidade:Nivel=100}}', ['level' => '']];
-$reportedTemplateCases[] = ['Especialidade-de-Mountain-Biking', 1, '{{Especialidade:Nivel=5}}', ['level' => '']];
-$reportedTemplateCases[] = ['Harry-Fenner', 12, '{{Biografia:Texto=Olá|Nascimento=1862}}', ['birth_date' => '1862']];
-[$collegeSource, $collegeTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    'Texto{{Biografia:Mandato=1874}}', [], 'Battle-Creek-College', 19);
-check($collegeSource === 'Texto' && $collegeTemplates === [], 'A revisão 19 da faculdade deve ficar sem ficha de pessoa.');
-[, $warrenTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Biografia:Cargo=Diretor|Mandato=Primeirio mandato}}', [], 'Luther-Warren', 8);
-$warrenPosition = $warrenTemplates[0]['meta']['positions'][0];
-check($warrenPosition['title'] === 'Diretor' && $warrenPosition['start_date'] === '' && $warrenPosition['end_date'] === '',
-    'O mandato inválido deve ficar em branco e o cargo deve ser preservado.');
-foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
-    [$cleaned, $converted] = MDAWiki\NormalizedTemplateMigration::extract('Texto' . $source, [], $slug, $revision);
-    check($cleaned === 'Texto' && array_intersect_assoc($expected, $converted[0]['meta']) === $expected,
-        'A migração deve aplicar a correção revisada em ' . $slug . '.');
-}
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página');
-    throw new \LogicException('Uma página atual deve rejeitar um nível inválido.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), '"level":"100"'), 'Nível inválido em outra página deve continuar visível.');
-}
-[$historySource, $historyTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    'Texto{{Especialidade:Area=EN|Cod=010|Nivel=100|Ano=1900|Icone=[[inválido]]|Extra=1|fragmento}}'
-    . '{{Biografia:Nascimento=31/02/1900|Morte=Não sei|Cargo=,Diretor|Mandato=1874,1900 a desconhecido'
-    . '|Antecessor=,[[Página|Rótulo]]|Sucessor=,Nome|Texto=Olá}}', [], 'Outra-Página', 99);
-$historyHonor = $historyTemplates[0]['meta'];
-$historyPerson = $historyTemplates[1]['meta'];
-check($historySource === 'Texto' && $historyHonor['level'] === '' && $historyHonor['icon'] === ''
-    && $historyHonor['code'] === '10' && $historyHonor['year'] === '1900',
-    'No histórico, valores inválidos e parâmetros desconhecidos não devem impedir a migração da especialidade.');
-check($historyPerson['birth_date'] === '' && $historyPerson['death_date'] === ''
-    && $historyPerson['positions'] === [['title' => 'Diretor', 'start_date' => '1900', 'end_date' => '',
-        'predecessor' => '', 'successor' => 'Nome']],
-    'No histórico, deve preservar o cargo e os dados conversíveis e descartar itens sem cargo.');
-$bodyWithParagraphs = "  Primeiro parágrafo\r\n\r\nSegundo parágrafo\r\n";
-[$withoutLeadingBlank, $convertedBiography] = MDAWiki\NormalizedTemplateMigration::extract(
-    "{{Biografia:Nascimento=1900}}\r\n \t\r\n" . $bodyWithParagraphs, []);
-check($withoutLeadingBlank === $bodyWithParagraphs, 'A migração deve remover linhas vazias iniciais e preservar a formatação do corpo.');
-check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, $convertedBiography)
-    === [$bodyWithParagraphs, $convertedBiography], 'Uma nova execução deve limpar o início de páginas já convertidas.');
-check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, [])
-    === ["\n" . $bodyWithParagraphs, []], 'Textos sem templates devem manter a formatação original.');
-[, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
-check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
-    && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
-[, $pathfinderMigration] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Especialidade:Area=ME|Cores=AM|Origem=Divisão do Sul do Pacífic}}', []);
-check($pathfinderMigration[0]['template'] === 'pathfinder_honor' && $pathfinderMigration[0]['meta']['master']
-    && $pathfinderMigration[0]['meta']['area_code'] === 'AM'
-    && $pathfinderMigration[0]['meta']['origin_institution'] === 'Divisão Sul do Pacífico', 'Deve reconhecer o mestrado e normalizar a origem legada.');
-$legacyPage = '/v1/pages/Migracao-Templates';
-check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'title' => 'Migração Templates',
-    'base_version' => ''], $csrf)->status === 200, 'A página de teste deve ser criada.');
-$legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
-$db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
-$db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki("{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}\r\nHistórico"), $legacyPageId]);
-$migrationDb = new MDAWiki\Database($db);
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
-    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
-    'A simulação não deve gravar os dados.');
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
-    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $clean,
-    'A aplicação deve gravar o artigo sem as marcações migradas.');
-$record = $db->query("SELECT source, templates FROM page_revisions WHERE page_id = $legacyPageId")->fetch(PDO::FETCH_ASSOC);
-check($record['source'] === 'Histórico' && json_decode($record['templates'], true)[0]['template'] === 'pathfinder_honor',
-    'A revisão deve manter os próprios dados, independentes da ficha atual.');
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
-    && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
-    'Reexecutar a migração não deve criar revisão.');
-
 $pilotPath = '/v1/pages/Piloto-Markdown';
-$wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
-check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => '**Inicial**', 'title' => 'Piloto Markdown',
-    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo para o piloto.');
-$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE slug = ?")
-    ->execute([$wikiSource, 'Piloto-Markdown']);
-// Simulate a database where this article still has wiki revisions to migrate.
-$db->exec("ALTER TABLE page_revisions ADD COLUMN source_format VARCHAR(8) NOT NULL DEFAULT 'markdown'");
-$db->prepare("UPDATE page_revisions SET source = ?, source_format = 'wiki' WHERE slug = ?")
-    ->execute([$wikiSource, 'Piloto-Markdown']);
-$markdownMigration = new MDAWiki\MarkdownMigration($migrationDb, $authConfig);
-check($markdownMigration->run('Piloto-Markdown', false, false, false) === 0, 'O piloto deve passar na simulação.');
-check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'A conversão deve gravar o artigo piloto.');
-$editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'];
-check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
-    'O editor deve ler o novo formato e a fonte convertida.');
-check($db->query("SELECT source_format FROM page_revisions WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'markdown',
-    'Aplicar a conversão ao artigo deve converter também suas revisões.');
+$pilotSource = "1. Primeiro\n2. Segundo\n   a. Subitem";
+check($auth->handle('PUT', $pilotPath, [], $origin, [
+    'source' => $pilotSource, 'title' => 'Piloto Markdown', 'base_version' => '',
+], $csrf)->status === 200, 'Deve criar o artigo para testar a atualização do HTML.');
 $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
-check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
-check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
-check($db->query("SELECT source_format FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'wiki',
-    'O rollback offline deve restaurar o formato wiki no banco.');
-check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'Deve ser possível reconverter o artigo.');
-
+check(!isset($revision['format']) && $revision['source'] === $pilotSource,
+    'O histórico deve armazenar a fonte em Markdown.');
 
 $onDemand = MDAWiki\NormalizedPageRepository::forPublicRequests(new MDAWiki\Database($db), $authConfig);
 $pilotId = (int) $db->query("SELECT id FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn();
