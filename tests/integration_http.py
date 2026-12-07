@@ -1,4 +1,5 @@
 """Real PHP HTTP/session/SMTP integration against the isolated CI MySQL database."""
+import base64
 import email
 from email import policy
 import http.cookiejar
@@ -52,7 +53,7 @@ def request(path, method="GET", data=None, token="", request_origin=origin):
     except urllib.error.HTTPError as error:
         response = error
     body = response.read()
-    return response.status, response.headers, json.loads(body) if "application/json" in response.headers.get("Content-Type", "") else body
+    return response.status, response.headers, json.loads(body) if body and "application/json" in response.headers.get("Content-Type", "") else body
 
 with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
     env = dict(os.environ, APP_KEY="test-key-" * 8, ALLOWED_ORIGINS=origin, FRONTEND_URL=origin,
@@ -68,6 +69,23 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                         break
                 except OSError:
                     time.sleep(.1)
+            assert request("/health")[2]["database"] == "not_checked"
+            assert request("/v1/pages", "OPTIONS")[0] == 204
+            for path in ("/v1/auth/session", "/v1/pages", "/v1/search?q=teste"):
+                status, headers, error = request(path)
+                assert status == 503 and error["error"]["code"] == "database_schema_mismatch", error
+                assert headers["Access-Control-Allow-Origin"] == origin
+
+            subprocess.run(["php", "-r", """
+                $db = new PDO('mysql:host=127.0.0.1;dbname=mdawiki_test;charset=utf8mb4', 'root', 'test');
+                foreach (['001_database.sql', '002_drop_pages_legacy_identifier.sql', '005_rename_page_media_to_page_images.sql'] as $file) {
+                    $db->exec(file_get_contents('migrations/' . $file));
+                }
+                $db->prepare("INSERT INTO users (email, name, password_hash, is_active, role, public_id)
+                    VALUES (?, ?, ?, 1, 'admin', ?)")->execute(['admin@example.test', 'Admin', md5('old-password'), str_repeat('a', 32)]);
+                $db->exec("INSERT INTO pages (identifier, slug, title, kind, source, is_searchable)
+                    VALUES ('privada', 'Privada', 'Privada', 'article', 'Artigo privado', 0)");
+            """], check=True, env=env)
             status, headers, data = request("/v1/auth/session")
             assert status == 200 and data["data"]["user"] is None
             assert "httponly" in headers["Set-Cookie"].lower()
@@ -82,22 +100,38 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             assert request("/v1/profile")[2]["data"]["EMAIL"] == "admin@example.test"
             assert request("/v1/profile", "PUT", {"NOME": "Denied"}, "bad")[0] == 403
             assert request("/v1/profile", request_origin="https://evil.test")[0] == 403
-            assert request("/v1/view/Privada")[2]["data"]["is_public"] is False
+            assert request("/v1/view/Privada")[0] == 404
             assert request("/v1/pages/Privada")[0] == 404
             editor_path = "/v1/pages/Teste-Resposta-Json"
             assert request(editor_path)[0] == 404
             status, _, editor = request(editor_path + "/editor")
             assert status == 200, editor
-            # Block the lock directory to force an fopen warning on save.
-            lock_directory = Path(storage) / "locks"
-            lock_directory.write_text("cannot use this as a directory")
-            status, _, result = request(editor_path, "PUT", {
+            assert editor["data"]["format"] == "markdown"
+            draft = {
                 "title": "Teste Resposta Json",
-                "source": "Conteúdo de teste",
+                "source": "**Conteúdo de teste**",
                 "base_version": editor["data"]["base_version"],
-            }, csrf)
+            }
+            write_lock = Path(storage) / "media-write.lock"
+            write_lock.mkdir()
+            status, _, result = request(editor_path, "PUT", draft, csrf)
             assert status == 503 and result["error"]["code"] == "service_unavailable", result
-            lock_directory.unlink()
+            write_lock.rmdir()
+            status, _, result = request(editor_path, "PUT", draft, csrf)
+            assert status == 200, result
+            assert "<strong>Conteúdo de teste</strong>" in request(editor_path)[2]["data"]["html"]
+            assert request(editor_path + "/history")[2]["data"]["revisions"][0]["source"] == "**Conteúdo de teste**"
+            assert request("/v1/search?q=Resposta")[2]["data"]["items"][0]["slug"] == "Teste-Resposta-Json"
+            assert request("/v1/admin/pages")[0] == 200
+            assert request("/v1/images/Imagem-Inexistente")[0] == 404
+            image = "R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+            status, _, uploaded = request("/v1/images/Teste-Imagem", "PUT", {
+                "data": "data:image/gif;base64," + image,
+                "base_version": "",
+            }, csrf)
+            assert status == 200, uploaded
+            assert request(uploaded["data"]["url"].removeprefix(base))[2] == base64.b64decode(image)
+            messages.clear()
             assert request("/v1/auth/logout", "POST", {}, csrf)[0] == 200
             assert request("/v1/profile")[0] == 401
             csrf = request("/v1/auth/session")[2]["data"]["csrf_token"]
