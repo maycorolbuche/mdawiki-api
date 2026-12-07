@@ -65,3 +65,7 @@ Em bases existentes, faça backup e publique primeiro a versão da API que já f
 ### Remover a coluna de formato das revisões
 
 Faça backup e aplique [a migration 012](../migrations/012_drop_page_revisions_source_format.sql) na base existente com a API que já dispensa `page_revisions.source_format`. A migration remove apenas a coluna, inclusive quando há revisões marcadas como wiki. O texto e o HTML histórico permanecem armazenados. O schema de instalações novas já vem sem a coluna.
+
+### Remover as regras de marcação wiki
+
+Em bases existentes, faça backup e aplique [a migration 013](../migrations/013_drop_wiki_markup_rules.sql) após publicar a API sem o renderizador wiki. A migration remove `wiki_markup_rules`. Instalações novas já usam o schema sem essa tabela. A migration histórica 009 se aplica somente a versões antigas que ainda usavam a tabela.
