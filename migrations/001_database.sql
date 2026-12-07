@@ -49,17 +49,6 @@ CREATE TABLE IF NOT EXISTS `users` (
   KEY `users_email_idx` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `wiki_markup_rules` (
-  `rule_key` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-  `name` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `source_pattern` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `html_pattern` varchar(250) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `handler` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `position` int(11) DEFAULT NULL,
-  `scope` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  PRIMARY KEY (`rule_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS `images` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `identifier` varchar(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,

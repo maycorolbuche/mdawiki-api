@@ -16,6 +16,18 @@ $db->exec('USE normalized_test');
 $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
+$rulesTable = "SELECT TABLE_NAME FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wiki_markup_rules'";
+check($db->query($rulesTable)->fetchColumn() === false,
+    'Instalações novas não devem criar a tabela de regras wiki.');
+$db->exec("CREATE TABLE wiki_markup_rules (rule_key VARCHAR(50) PRIMARY KEY) ENGINE=InnoDB");
+$db->exec("INSERT INTO wiki_markup_rules (rule_key) VALUES ('TAMANHO')");
+$dropWikiRules = file_get_contents(__DIR__ . '/../migrations/013_drop_wiki_markup_rules.sql');
+$db->exec($dropWikiRules);
+$db->exec($dropWikiRules);
+check($db->query($rulesTable)->fetchColumn() === false,
+    'A migration deve remover a tabela antiga e permitir reexecução.');
+
 check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false,
     'O schema novo deve funcionar sem a coluna de formato.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
