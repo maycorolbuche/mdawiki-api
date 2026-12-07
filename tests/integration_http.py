@@ -5,6 +5,7 @@ from email import policy
 import http.cookiejar
 import json
 import os
+import re
 from pathlib import Path
 import socketserver
 import subprocess
@@ -81,6 +82,10 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                 foreach (['001_database.sql', '002_drop_pages_legacy_identifier.sql', '005_rename_page_media_to_page_images.sql'] as $file) {
                     $db->exec(file_get_contents('migrations/' . $file));
                 }
+                $db->exec('DROP TABLE user_password_resets');
+                $migration = file_get_contents('migrations/016_user_password_resets.sql');
+                $db->exec($migration);
+                $db->exec($migration);
                 $db->prepare("INSERT INTO users (email, name, password_hash, is_active, role, public_id)
                     VALUES (?, ?, ?, 1, 'admin', ?)")->execute(['admin@example.test', 'Admin', md5('old-password'), str_repeat('a', 32)]);
                 $db->exec("INSERT INTO pages (identifier, slug, title, kind, source, is_searchable)
@@ -131,6 +136,33 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             }, csrf)
             assert status == 200, uploaded
             assert request(uploaded["data"]["url"].removeprefix(base))[2] == base64.b64decode(image)
+            messages.clear()
+            known = {"email": "admin@example.test"}
+            unknown = {"email": "unknown@example.test"}
+            assert request("/v1/auth/forgot", "POST", known, "bad")[0] == 403
+            status, _, unknown_result = request("/v1/auth/forgot", "POST", unknown, csrf)
+            assert status == 200 and not messages
+
+            reset_tokens = []
+            for _ in range(2):
+                status, _, result = request("/v1/auth/forgot", "POST", known, csrf)
+                assert status == 200 and result == unknown_result, result
+                message = email.message_from_string(messages[-1], policy=policy.default)
+                plain = message.get_body(preferencelist=("plain",)).get_content()
+                assert "/p/redefinir-senha?email=admin%40example.test" in plain
+                reset_tokens.append(re.search(r"token=([a-f0-9]{64})", plain)[1])
+            assert len(messages) == 2 and reset_tokens[0] != reset_tokens[1]
+            reset = known | {"password": "new-password-123", "password_confirmation": "new-password-123"}
+            assert request("/v1/auth/reset", "POST", reset | {"token": reset_tokens[0]}, csrf)[0] == 422
+            assert request("/v1/auth/reset", "POST", reset | unknown | {"token": reset_tokens[1]}, csrf)[0] == 422
+            status, _, result = request("/v1/auth/reset", "POST", reset | {"token": reset_tokens[1]}, csrf)
+            assert status == 200, result
+            assert request("/v1/profile")[0] == 401
+            assert request("/v1/auth/reset", "POST", reset | {"token": reset_tokens[1]}, csrf)[0] == 422
+            assert request("/v1/auth/login", "POST", known | {"password": "old-password"}, csrf)[0] == 401
+            status, _, result = request("/v1/auth/login", "POST", known | {"password": reset["password"]}, csrf)
+            assert status == 200, result
+            csrf = result["data"]["csrf_token"]
             messages.clear()
             assert request("/v1/auth/logout", "POST", {}, csrf)[0] == 200
             assert request("/v1/profile")[0] == 401

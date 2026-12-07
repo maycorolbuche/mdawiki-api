@@ -77,3 +77,7 @@ Em bases existentes, exporte a estrutura e os dados de `page_markdown_backups` e
 ### Remover o identificador legado de imagens
 
 Em bases existentes, faça backup e publique primeiro a API que consulta imagens pelo identificador canônico. Depois de substituir as instâncias anteriores, aplique [a migration 015](../migrations/015_drop_images_legacy_identifier.sql). Endereços que dependiam exclusivamente do valor em `images.legacy_identifier` deixam de resolver na API nova. Instalações novas já dispensam a coluna.
+
+### Ativar a recuperação de senha
+
+Em instalações existentes, aplique [a migration 016](../migrations/016_user_password_resets.sql) antes de publicar a API. A instalação nova já inclui a tabela. Configure SMTP e use `FRONTEND_URL` com o endereço público HTTPS do site para os links de recuperação. Depois da publicação, mantenha uma versão da API que leia hashes `p3$` se precisar reverter outras alterações, pois esse é o formato gravado ao redefinir senhas.
