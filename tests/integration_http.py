@@ -82,6 +82,13 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                 foreach (['001_database.sql', '002_drop_pages_legacy_identifier.sql', '005_rename_page_media_to_page_images.sql'] as $file) {
                     $db->exec(file_get_contents('migrations/' . $file));
                 }
+                $plus = file_get_contents('migrations/017_plus.sql');
+                $db->exec($plus);
+                $db->exec($plus);
+                foreach (['plus_periods', 'plus_orders', 'plus_plans'] as $table) {
+                    $db->exec('DROP TABLE ' . $table);
+                }
+                $db->exec($plus);
                 $db->exec('DROP TABLE user_password_resets');
                 $migration = file_get_contents('migrations/016_user_password_resets.sql');
                 $db->exec($migration);
@@ -100,9 +107,26 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             csrf = data["data"]["csrf_token"]
             status, headers, data = request("/v1/auth/login", "POST", {"email": "admin@example.test", "password": "old-password"}, csrf)
             assert status == 200, data
+            assert data["data"]["plus"] == {"active": False, "expires_at": None, "refresh_after_seconds": None}
+            assert headers["Cache-Control"] == "private, no-store"
             assert list(cookies)[0].value != old_cookie, "Session fixation prevention"
             csrf = data["data"]["csrf_token"]
             assert request("/v1/profile")[2]["data"]["EMAIL"] == "admin@example.test"
+            subprocess.run(["php", "-r", """
+                $db = new PDO('mysql:host=127.0.0.1;dbname=mdawiki_test;charset=utf8mb4', 'root', 'test');
+                $docs = file_get_contents('docs/plus.md');
+                preg_match('/' . str_repeat(chr(96), 3) . 'sql\\R(.*?)' . str_repeat(chr(96), 3) . '/s', $docs, $blocks);
+                $sql = str_replace('SET @plus_user_id = 123;', 'SET @plus_user_id = 1;', $blocks[1]);
+                $grant = static function (string $sql) use ($db): void {
+                    $query = $db->query($sql);
+                    while ($query->nextRowset()) {}
+                };
+                $grant($sql);
+                $grant(str_replace('plus-3m', 'plus-12m', $sql));
+                $periods = $db->query('SELECT starts_at, ends_at FROM plus_periods ORDER BY starts_at')->fetchAll(PDO::FETCH_ASSOC);
+                if (count($periods) !== 2 || $periods[0]['ends_at'] !== $periods[1]['starts_at']) exit(1);
+            """], check=True, env=env)
+            assert request("/v1/auth/session")[2]["data"]["plus"]["active"] is True
             assert request("/v1/profile", "PUT", {"NOME": "Denied"}, "bad")[0] == 403
             assert request("/v1/profile", request_origin="https://evil.test")[0] == 403
             assert request("/v1/view/Privada")[0] == 404
