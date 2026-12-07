@@ -30,6 +30,10 @@ check($db->query($rulesTable)->fetchColumn() === false,
 
 check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false,
     'O schema novo deve funcionar sem a coluna de formato.');
+$markdownBackupsTable = "SELECT TABLE_NAME FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'page_markdown_backups'";
+check($db->query($markdownBackupsTable)->fetchColumn() === false,
+    'Instalações novas não devem criar a tabela de backup da conversão.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
 
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -66,6 +70,15 @@ $db->exec($dropRevisionFormat);
 check($db->query("SHOW COLUMNS FROM page_revisions LIKE 'source_format'")->fetchColumn() === false
     && $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDrop,
     'A migration deve remover apenas o formato, preservando o histórico wiki e Markdown, e permitir reexecução.');
+$db->prepare('INSERT INTO page_markdown_backups (page_id, wiki_source, markdown_hash) VALUES (1, ?, ?)')
+    ->execute(['{{Imagem:Sample}}', hash('sha256', 'Editado')]);
+$dropMarkdownBackups = file_get_contents(__DIR__ . '/../migrations/014_drop_page_markdown_backups.sql');
+$db->exec($dropMarkdownBackups);
+$db->exec($dropMarkdownBackups);
+check($db->query($markdownBackupsTable)->fetchColumn() === false
+    && $db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDrop,
+    'A migration deve remover o backup da conversão, preservar a página e suas revisões e permitir reexecução.');
 $db->exec('DELETE FROM page_revisions WHERE page_id = 1');
 $importedPage = ['id' => 1];
 $db->exec($schema);

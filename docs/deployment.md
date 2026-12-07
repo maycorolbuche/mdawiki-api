@@ -69,3 +69,7 @@ Faça backup e aplique [a migration 012](../migrations/012_drop_page_revisions_s
 ### Remover as regras de marcação wiki
 
 Em bases existentes, faça backup e aplique [a migration 013](../migrations/013_drop_wiki_markup_rules.sql) após publicar a API sem o renderizador wiki. A migration remove `wiki_markup_rules`. Instalações novas já usam o schema sem essa tabela. A migration histórica 009 se aplica somente a versões antigas que ainda usavam a tabela.
+
+### Remover a tabela de backup da conversão Markdown
+
+Em bases existentes, exporte a estrutura e os dados de `page_markdown_backups` e guarde a exportação antes de aplicar [a migration 014](../migrations/014_drop_page_markdown_backups.sql). A tabela contém a fonte wiki guardada na conversão. A migration exclui essa tabela da base ativa e preserva as páginas e suas revisões. O schema de instalações novas já dispensa a tabela.
