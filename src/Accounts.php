@@ -6,16 +6,26 @@ final class Accounts
 {
     private WikiMail $notifications;
     public function __construct(private Database $db, private Session $session, private array $config, Closure $mail, ?WikiMail $notifications = null) { $this->notifications=$notifications ?? new WikiMail($config,$mail); }
-    private function hash(string $password, int $id): string {
+    private function hash(string $password, int $id, ?string $salt = null): string {
         $key = $this->config['app_key'] ?? '';
         if (strlen($key) < 32) throw new HttpError(503, 'auth_not_configured', 'Configure APP_KEY na API para habilitar as contas.');
+        if ($salt !== null) {
+            $seed = hash_hmac('sha256', $id . ':' . $salt, $key);
+            return 'p3$' . $salt . '$' . hash_pbkdf2('sha256', $password, $seed, 600000, 64);
+        }
         // Preserve the password format already stored for existing accounts.
         return 'p2$' . substr(hash_pbkdf2('sha256', $password, hash_hmac('sha256', (string) $id, $key), 600000, 32), 0, 29);
     }
     private function verify(string $password, array $user): bool {
         $hash = $user['SENHA'] ?? '';
-        if ($hash === '') return false;
-        return hash_equals($hash, str_starts_with($hash, 'p2$') ? $this->hash($password, (int) $user['ID']) : md5($password));
+        if (str_starts_with($hash, 'p3$')) {
+            return preg_match('/^p3\$([a-f0-9]{32})\$[a-f0-9]{64}$/D', $hash, $match) === 1
+                && hash_equals($hash, $this->hash($password, (int) $user['ID'], $match[1]));
+        }
+        if (str_starts_with($hash, 'p2$')) {
+            return hash_equals($hash, $this->hash($password, (int) $user['ID']));
+        }
+        return hash_equals($hash, md5($password));
     }
     private function password(array $body, int $minimum = 10): string {
         $password = $body['password'] ?? '';
@@ -106,7 +116,7 @@ final class Accounts
         $u = $this->readAccount('EMAIL', $email);
         if (!$u || !$this->verify($password, $u)) throw new HttpError(401, 'invalid_credentials', 'E-mail ou senha inválidos. Se você ainda precisa cadastrar uma senha, use a opção de redefinição.');
         if ($u['ATIVO'] !== 'S') throw new HttpError(403, 'inactive_account', 'Ative sua conta pelo código enviado por e-mail.');
-        if (!str_starts_with($u['SENHA'], 'p2$')) {
+        if (!str_starts_with($u['SENHA'], 'p2$') && !str_starts_with($u['SENHA'], 'p3$')) {
             $hash = $this->hash($password, (int) $u['ID']);
             $saved = $this->db->run('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?', [$hash, (int) $u['ID'], $u['SENHA']]);
             if ($saved->rowCount() !== 1) throw new HttpError(409, 'login_retry', 'Tente entrar novamente.');
@@ -226,6 +236,75 @@ final class Accounts
             if ($pdo->inTransaction()) $pdo->rollBack();
         }
         return ['message' => 'Se houver uma conta correspondente, você receberá um e-mail com as instruções.'];
+    }
+
+    public function forgotPassword(array $body): array
+    {
+        $email = $this->email($body['email'] ?? null);
+        $reply = ['message' => 'Se houver uma conta correspondente, você receberá um e-mail com as instruções.'];
+        $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
+
+        $pdo = $this->db->pdo;
+        $pdo->beginTransaction();
+        try {
+            $users = $this->db->rows('SELECT id, email, is_active FROM users WHERE email = ? LIMIT 2 FOR UPDATE', [$email]);
+            if (count($users) !== 1 || (int) $users[0]['is_active'] !== 1) return $reply;
+
+            $user = $users[0];
+            $this->db->run('DELETE FROM user_password_resets WHERE user_id = ?', [(int) $user['id']]);
+            $this->db->run('INSERT INTO user_password_resets (user_id, token_hash, expires_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP + INTERVAL 1 HOUR)', [(int) $user['id'], $tokenHash]);
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+
+        $url = $this->config['frontend_url'] . '/p/redefinir-senha?' . http_build_query([
+            'email' => $user['email'], 'token' => $token,
+        ], encoding_type: PHP_QUERY_RFC3986);
+        try {
+            $this->notifications->security($user['email'], 'Redefinir senha MDAWiki',
+                'Use o link para redefinir sua senha. Ele expira em uma hora.', url: $url);
+        } catch (HttpError $error) {
+            if ($error->errorCode !== 'mail_delivery_failed') throw $error;
+            $this->db->run('DELETE FROM user_password_resets WHERE user_id = ? AND token_hash = ?',
+                [(int) $user['id'], $tokenHash]);
+        }
+        return $reply;
+    }
+
+    public function resetPassword(array $body): array
+    {
+        $email = $this->email($body['email'] ?? null);
+        $password = $this->password($body);
+        $token = $body['token'] ?? null;
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token)) {
+            throw new HttpError(422, 'invalid_token', 'Link inválido ou expirado.');
+        }
+
+        $pdo = $this->db->pdo;
+        $pdo->beginTransaction();
+        try {
+            $users = $this->db->rows('SELECT id, is_active FROM users WHERE email = ? LIMIT 2 FOR UPDATE', [$email]);
+            if (count($users) !== 1 || (int) $users[0]['is_active'] !== 1) {
+                throw new HttpError(422, 'invalid_token', 'Link inválido ou expirado.');
+            }
+            $id = (int) $users[0]['id'];
+            $consumed = $this->db->run('DELETE FROM user_password_resets
+                WHERE user_id = ? AND token_hash = ? AND expires_at > CURRENT_TIMESTAMP',
+                [$id, hash('sha256', $token)]);
+            if ($consumed->rowCount() !== 1) {
+                throw new HttpError(422, 'invalid_token', 'Link inválido ou expirado.');
+            }
+            // A fresh salt changes the session fingerprint even if the same password is chosen again.
+            $hash = $this->hash($password, $id, bin2hex(random_bytes(16)));
+            $this->db->run('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [$hash, $id]);
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+        return ['message' => 'Senha redefinida. Entre com a nova senha.'];
     }
 
     public function activation(array $body): array {

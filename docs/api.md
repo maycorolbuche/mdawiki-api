@@ -13,6 +13,8 @@ A API mantém as rotas públicas abaixo e adiciona os fluxos do aplicativo. Nenh
 | POST /v1/auth/register | name, email, password, password_confirmation |
 | POST /v1/auth/activate | code |
 | POST /v1/auth/resend | email; resposta genérica para evitar enumeração |
+| POST /v1/auth/forgot | email; resposta genérica e envio do link para conta ativa |
+| POST /v1/auth/reset | email, token, password, password_confirmation; token de uso único válido por uma hora |
 | GET ou PUT /v1/profile | Perfil próprio; escrita aceita somente campos cadastrais permitidos |
 | POST /v1/profile/photo | data: imagem raster quadrada em data URL |
 | GET /v1/pages/{slug}/editor | title, source, format, exists, media, base_version; requer login/permissão |
