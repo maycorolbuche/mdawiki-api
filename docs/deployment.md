@@ -61,3 +61,7 @@ As rotinas de conversão de páginas, revisões, categorias, templates e redirec
 ### Remover a coluna de formato das páginas
 
 Em bases existentes, faça backup e publique primeiro a versão da API que já funciona sem `pages.source_format`. Depois de substituir as instâncias anteriores, execute [a migration 011](../migrations/011_drop_pages_source_format.sql). A coluna já está ausente nas instalações novas. Antes de voltar para uma versão que ainda exige a coluna, restaure-a a partir do backup.
+
+### Remover a coluna de formato das revisões
+
+Faça backup e aplique [a migration 012](../migrations/012_drop_page_revisions_source_format.sql) na base existente com a API que já dispensa `page_revisions.source_format`. A migration remove apenas a coluna, inclusive quando há revisões marcadas como wiki. O texto e o HTML histórico permanecem armazenados. O schema de instalações novas já vem sem a coluna.
