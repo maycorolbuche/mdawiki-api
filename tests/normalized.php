@@ -19,7 +19,6 @@ $db->exec($schema);
 check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false,
     'O schema novo deve funcionar sem a coluna de formato.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
-$db->exec('ALTER TABLE page_revisions DROP COLUMN source_format');
 
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
@@ -43,6 +42,19 @@ $db->exec("INSERT INTO image_revisions (image_id, file_id, created_by, created_a
     VALUES (1, 1, 100, '2020-01-01'), (1, 1, 100, '2020-01-02'), (1, 1, 100, '2020-01-03'), (1, 1, 100, '2020-01-04')");
 $db->exec("INSERT INTO pages (id, legacy_identifier, identifier, slug, title, source, rendered_html, is_searchable, kind)
     VALUES (1, 'article', 'especialidade-teste', 'EspéciAlidade-Teste', 'EspéciAlidade Teste', 'Editado', '<p>Editado</p>', 1, 'article')");
+$db->exec("INSERT INTO page_revisions (page_id, revision_number, slug, source, source_format, rendered_html, created_by, created_at)
+    VALUES (1, 1, 'EspéciAlidade-Teste', '{{Imagem:Sample}}', 'wiki', '<p>Histórico</p>', 100, '2026-12-01'),
+           (1, 2, 'EspéciAlidade-Teste', '**Markdown**', 'markdown', '<p><strong>Markdown</strong></p>', 100, '2026-12-02')");
+$revisionSnapshot = 'SELECT id, page_id, revision_number, source, rendered_html, created_by, created_at
+    FROM page_revisions ORDER BY id';
+$beforeDrop = $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC);
+$dropRevisionFormat = file_get_contents(__DIR__ . '/../migrations/012_drop_page_revisions_source_format.sql');
+$db->exec($dropRevisionFormat);
+$db->exec($dropRevisionFormat);
+check($db->query("SHOW COLUMNS FROM page_revisions LIKE 'source_format'")->fetchColumn() === false
+    && $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDrop,
+    'A migration deve remover apenas o formato, preservando o histórico wiki e Markdown, e permitir reexecução.');
+$db->exec('DELETE FROM page_revisions WHERE page_id = 1');
 $importedPage = ['id' => 1];
 $db->exec($schema);
 check($db->query('SELECT role FROM users WHERE id = 100')->fetchColumn() === 'user',
