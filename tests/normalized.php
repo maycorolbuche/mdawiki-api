@@ -149,15 +149,15 @@ check($firstSearchPage['items'][0]['image'] === 'https://api.example.test/media/
 $db->rollBack();
 check($normalized->find('article') === null, 'Resolver páginas apenas pelo identificador atual.');
 $preview = new MDAWiki\Application(static fn () => $normalized, [
-    'normalized_read_only' => true, 'origins' => [], 'frontend_url' => 'https://example.test',
-    'media_url' => 'https://api.example.test/media',
+    'origins' => [], 'frontend_url' => 'https://example.test',
+    'media_public_url' => 'https://api.example.test/media',
 ]);
 $export = $preview->handle('GET', '/v1/pages', ['limit' => 1]);
-check($export->status === 200 && $export->body['data'][0]['read_only'] === true, 'Exportação da base migrada falhou.');
+check($export->status === 200 && $export->body['data'][0]['read_only'] === false, 'Exportação da base migrada falhou.');
 check($export->body['next_cursor'] === null, 'Imagem não deve entrar na exportação de páginas.');
 $article = $preview->handle('GET', '/v1/pages/ESPECIALIDADE_Teste', []);
 check($article->status === 200 && $article->body['data']['slug'] === 'EspéciAlidade-Teste', 'Slug canônico da base migrada incorreto.');
-check($preview->handle('PUT', '/v1/pages/Especialidade-Teste', [])->status === 501, 'Prévia aceitou uma edição.');
+check($preview->handle('PUT', '/v1/pages/Especialidade-Teste', [])->status === 405, 'Prévia aceitou uma edição.');
 
 $db->exec("UPDATE pages SET is_searchable = 0 WHERE id = 1");
 check($preview->handle('GET', '/v1/pages/Especialidade-Teste', [])->status === 404, 'Prévia expôs artigo fora da busca.');
@@ -169,8 +169,7 @@ check($home->status === 200 && count($home->body['data']['recent']) === 0, 'Iní
 
 
 $authConfig = [
-    'normalized_editor' => true,
-    'normalized_read_only' => true, 'origins' => ['http://localhost:5173'],
+    'origins' => ['http://localhost:5173'],
     'frontend_url' => 'https://example.test', 'media_public_url' => 'https://api.example.test/media',
     'storage_dir' => $root, 'media_root' => $root, 'app_key' => str_repeat('a', 32), 'public_max_level' => 1,
 ];

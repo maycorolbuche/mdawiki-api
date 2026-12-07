@@ -4,22 +4,47 @@ namespace MDAWiki;
 use PDO;
 final class Database
 {
-    private bool $latin;
-    public function __construct(public readonly PDO $pdo) {
+    public function __construct(public readonly PDO $pdo)
+    {
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-        $this->latin = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' && $pdo->query('SELECT @@character_set_client')->fetchColumn() === 'latin1';
     }
+
+    public static function connect(array $config): self
+    {
+        foreach (['host', 'port', 'database'] as $key) {
+            if (str_contains($config[$key], ';')) {
+                throw new \InvalidArgumentException('Invalid database configuration.');
+            }
+        }
+        return new self(new PDO(
+            sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $config['host'], $config['port'], $config['database']),
+            $config['username'],
+            $config['password'],
+            [PDO::ATTR_EMULATE_PREPARES => false],
+        ));
+    }
+
+    public static function connectNormalized(array $config): self
+    {
+        $db = self::connect($config);
+        $column = $db->one("SELECT COLUMN_NAME FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pages' AND COLUMN_NAME = 'identifier'");
+        if ($column === null) {
+            throw new HttpError(503, 'database_schema_mismatch', 'Configure a API para usar o banco de dados normalizado.');
+        }
+        return $db;
+    }
+
     public function run(string $sql, array $values = []): \PDOStatement {
         $q = $this->pdo->prepare($sql);
         foreach ($values as $key => $v) {
-            if ($this->latin && is_string($v)) $v = mb_convert_encoding($v, 'ISO-8859-1', 'UTF-8');
             $q->bindValue(is_int($key) ? $key + 1 : $key, $v, is_int($v) ? PDO::PARAM_INT : ($v === null ? PDO::PARAM_NULL : PDO::PARAM_STR));
         }
         $q->execute(); return $q;
     }
     public function rows(string $sql, array $values = []): array {
-        return array_map(static function ($row) { foreach ($row as &$v) if (is_string($v) && !mb_check_encoding($v, 'UTF-8')) $v = mb_convert_encoding($v, 'UTF-8', 'ISO-8859-1'); return $row; }, $this->run($sql, $values)->fetchAll());
+        return $this->run($sql, $values)->fetchAll();
     }
     public function one(string $sql, array $values = []): ?array { return $this->rows($sql, $values)[0] ?? null; }
     public static function id(string $value): string {

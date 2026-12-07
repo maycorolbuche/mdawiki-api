@@ -44,14 +44,14 @@ final class NormalizedArticleHtml
                 if (str_starts_with(mb_strtolower($slug), 'imagem@') || str_starts_with(mb_strtolower($slug), 'i/')) {
                     $name = preg_replace('~^(?:imagem@|i/)~iu', '', $slug);
                     $file = $this->image($name);
-                    $attrs = str_replace($href[0], ' href="' . WikiRenderer::e($this->frontendUrl . '/i/' . rawurlencode($file['slug'] ?? $name)) . '"', $anchor[1]);
+                    $attrs = str_replace($href[0], ' href="' . MarkdownRenderer::e($this->frontendUrl . '/i/' . rawurlencode($file['slug'] ?? $name)) . '"', $anchor[1]);
                     if ($file && !$imageLinksOnly) {
                         $body = preg_replace_callback('~(<img\b[^>]*?\s+src\s*=\s*)(["\x27])([^"\x27]*)\2~i',
                             function (array $src) use ($file): string {
                                 if (!preg_match('~(?:@imgs_wiki(?:_mini|_cp)?/|/(?:wiki|wiki_mini|wiki_cp)/|/articles/[a-f0-9]{64}\.|img_nao_encontrada\.|^imagem@)~i', $src[3])) {
                                     return $src[0];
                                 }
-                                return $src[1] . '"' . WikiRenderer::e($this->mediaUrl . '/' . $file['storage_key']) . '"';
+                                return $src[1] . '"' . MarkdownRenderer::e($this->mediaUrl . '/' . $file['storage_key']) . '"';
                             }, $body);
                     }
                     return '<a' . $attrs . '>' . $body . '</a>';

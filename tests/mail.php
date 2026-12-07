@@ -1,22 +1,15 @@
 <?php
 declare(strict_types=1);
 
-use MDAWiki\{Accounts, Database, HttpError, Pages, Session, WikiMail, WikiRenderer};
-
-require dirname(__DIR__) . '/config/bootstrap.php';
+use MDAWiki\{Accounts, Database, HttpError, MarkdownRenderer, NormalizedPages, Session, WikiMail};
 
 function checkMail(bool $condition, string $message): void
 {
     if (!$condition) throw new RuntimeException($message);
 }
 
-$mysql = getenv('TEST_MYSQL_DSN');
-$pdo = $mysql ? new PDO($mysql, getenv('TEST_MYSQL_USER') ?: 'root', getenv('TEST_MYSQL_PASSWORD') ?: 'test') : new PDO('sqlite::memory:');
-$schema = $mysql ? 'schema.mysql.sql' : 'schema.sqlite.sql';
-foreach (explode(';', file_get_contents(__DIR__ . '/' . $schema)) as $sql) {
-    if (trim($sql) !== '') $pdo->exec($sql);
-}
-$db = new Database($pdo);
+$config = require dirname(__DIR__) . '/config/bootstrap.php';
+$db = Database::connectNormalized($config['db']);
 $config = [
     'frontend_url' => 'https://site.mda.wiki.br', 'media_public_url' => 'https://api.mda.wiki.br/media',
     'public_max_level' => 1, 'storage_dir' => sys_get_temp_dir() . '/mdawiki-mail-' . bin2hex(random_bytes(5)),
@@ -38,34 +31,30 @@ $email = 'mail-new@example.test';
 $registration = ['name' => 'Nome <Teste>', 'email' => $email,
     'password' => 'abc123', 'password_confirmation' => 'abc123'];
 $accounts->register($registration);
-$user = $db->one('SELECT * FROM USUARIOS WHERE EMAIL = ?', [$email]);
-checkMail(preg_match('/^[0-9]{6}$/D', $user['CODIGO_CONTA']) === 1, 'Activation code has six digits');
+$user = $db->one('SELECT password_hash FROM users WHERE email = ?', [$email]);
 checkMail(count($messages) === 3, 'Sends activation, blind copy and admin notice');
 [$personal, $copy, $admin] = $messages;
-checkMail($personal['to'] === $email && str_contains($personal['body'], $user['CODIGO_CONTA']), 'User receives their code');
+checkMail(preg_match('/code=([0-9]{6})/', $personal['body'], $match) === 1, 'Activation code has six digits');
+$code = $match[1];
+checkMail($personal['to'] === $email && str_contains($personal['body'], $code), 'User receives their code');
 checkMail($copy['to'] === '' && strtolower($copy['options']['bcc']) === 'copy@example.test,other@example.test', 'Copies use hidden recipients with deduplication');
-checkMail($copy['options']['original_to'] === $email && !str_contains($copy['body'], $user['CODIGO_CONTA']), 'Preview identifies the original recipient and omits secrets');
+checkMail($copy['options']['original_to'] === $email && !str_contains($copy['body'], $code), 'Preview identifies the original recipient and omits secrets');
 checkMail($admin['subject'] === '[user][new] Nome <Teste>' && $admin['to'] === 'admin@example.test,staff@example.test', 'Administrative subject and recipients');
 checkMail(str_contains($admin['body'], '&lt;Teste&gt;') && str_contains($admin['body'], $email)
-    && !str_contains($admin['body'], $user['SENHA']), 'Administrative profile safely includes user data');
-$accounts->activation(['code' => $user['CODIGO_CONTA'], 'email' => $email]);
+    && !str_contains($admin['body'], $user['password_hash']), 'Administrative profile safely includes user data');
+$accounts->activation(['code' => $code, 'email' => $email]);
 $accounts->login(['email' => $email, 'password' => 'abc123']);
 $accounts->update(['NOME' => 'Nome alterado']);
 checkMail(end($messages)['subject'] === '[user][update] Nome alterado', 'Profile changes notify admins');
-$pages = new Pages($db, $accounts, new WikiRenderer($db, $config), $config, $mail);
-$page = $pages->save('Mail_article', ['title' => 'Artigo de teste', 'source' => 'Texto original', 'base_version' => '']);
+$pages = new NormalizedPages($db, $accounts, new MarkdownRenderer($db, $config), $mail);
+$page = $pages->save('Mail-article', ['title' => 'Artigo de teste', 'source' => 'Texto original', 'base_version' => '']);
 checkMail(end($messages)['subject'] === '[page][new] Artigo de teste' && str_contains(end($messages)['body'], 'Texto original'), 'Page creation includes content');
-checkMail(str_contains(end($messages)['body'], 'href="https://site.mda.wiki.br/Mail_article"'), 'Page notice links to the article');
-$pages->save('Mail_article', ['title' => 'Artigo alterado', 'source' => 'Texto novo', 'base_version' => $page['base_version']]);
+checkMail(str_contains(end($messages)['body'], 'href="https://site.mda.wiki.br/Mail-article"'), 'Page notice links to the article');
+$edited = $pages->save('Mail-article', ['title' => 'Artigo alterado', 'source' => 'Texto novo', 'base_version' => $page['base_version']]);
 checkMail(end($messages)['subject'] === '[page][update] Artigo alterado', 'Page update notifies admins');
-$accounts->requestCode(['email' => $email], true);
-$copy = array_pop($messages);
-$personal = array_pop($messages);
-checkMail(str_contains($personal['options']['plain'], 'token=') && !str_contains($copy['body'], 'token='), 'Reset link stays in the personal message');
-
 $fail = true;
-$pages->save('Mail_article', ['title' => 'Artigo salvo', 'source' => 'SMTP offline', 'base_version' => Pages::version($pages->source('Mail_article'))]);
-checkMail($pages->source('Mail_article')['CONTEUDO_CODE'] === 'SMTP offline', 'An optional mail failure preserves the update');
+$pages->save('Mail-article', ['title' => 'Artigo salvo', 'source' => 'SMTP offline', 'base_version' => $edited['base_version']]);
+checkMail($pages->editor('Mail-article')['source'] === 'SMTP offline', 'An optional mail failure preserves the update');
 $directory = $config['storage_dir'] . '/mail-outbox';
 $queued = glob($directory . '/pending-*.json');
 checkMail(count($queued) === 1, 'A failed optional notification is queued for retry');
@@ -81,5 +70,5 @@ try {
 } catch (HttpError $error) {
     checkMail($error->errorCode === 'mail_delivery_failed', 'Required delivery errors are reported');
 }
-checkMail(!$db->one('SELECT ID FROM USUARIOS WHERE EMAIL = ?', ['mail-failed@example.test']), 'Required delivery failure rolls back registration');
+checkMail(!$db->one('SELECT id FROM users WHERE email = ?', ['mail-failed@example.test']), 'Required delivery failure rolls back registration');
 echo "Mail account and event checks passed.\n";

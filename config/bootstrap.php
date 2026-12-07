@@ -51,14 +51,12 @@ return [
     'app_env' => getenv('APP_ENV') ?: 'production',
     'origins' => array_values(array_filter(array_map('trim', explode(',', getenv('ALLOWED_ORIGINS') ?: '')))),
     'frontend_url' => rtrim(getenv('FRONTEND_URL') ?: 'https://mda.wiki.br', '/'),
-    'media_url' => rtrim(getenv('MEDIA_PUBLIC_URL') ?: 'https://api.mda.wiki.br/media', '/'),
     'db' => [
         'host' => getenv('DB_HOST') ?: '127.0.0.1',
         'port' => getenv('DB_PORT') ?: '3306',
         'database' => getenv('DB_DATABASE') ?: '',
         'username' => getenv('DB_USERNAME') ?: '',
         'password' => getenv('DB_PASSWORD') ?: '',
-        'charset' => getenv('DB_CHARSET') ?: 'latin1',
     ],
     'public_max_level' => (int) (getenv('PUBLIC_MAX_LEVEL') ?: 1),
 ];

@@ -23,6 +23,16 @@ final class MarkdownRenderer
         );
     }
 
+    public static function e(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    public function previewHtml(string $html): string
+    {
+        return $this->article->decorate($html, imageLinksOnly: true)['html'];
+    }
+
     public function render(string $source, string $slug, array $templates = [], array $stack = []): array
     {
         $id = Database::id($slug);
@@ -214,7 +224,7 @@ final class MarkdownRenderer
         $html = preg_replace_callback('/' . $prefix . '\d+x/', static function (array $match) use ($operations): string {
             [$kind, $value] = $operations[$match[0]];
             if ($kind !== 'attribute') return '';
-            return $value === 'quebra' ? '<br>' : WikiRenderer::e('{' . $value . '}');
+            return $value === 'quebra' ? '<br>' : self::e('{' . $value . '}');
         }, $html);
         $cardMeta = ['links' => [], 'images' => [], 'image_refs' => [], 'templates' => []];
         $cardHtml = PageTemplateHtml::render($templates, $slug,
@@ -228,21 +238,21 @@ final class MarkdownRenderer
                 $cardMeta['templates'][] = 'Imagem:' . $name;
                 $href = '/i/' . rawurlencode($file['slug'] ?? $name);
                 $size = $width === '100%' ? ' style="width:100%;max-width:100%;height:auto"' : ' width="' . $width . '"';
-                return '<a href="' . WikiRenderer::e($href) . '"><img src="' . WikiRenderer::e($url) . '" alt="'
-                    . WikiRenderer::e($name) . '"' . $size . '></a>';
+                return '<a href="' . self::e($href) . '"><img src="' . self::e($url) . '" alt="'
+                    . self::e($name) . '"' . $size . '></a>';
             },
             function (string $name, string $label) use (&$cardMeta): string {
                 try {
                     [$slug, $identifier] = PageSlugs::fromTitle($name, '');
                 } catch (\RuntimeException) {
-                    return WikiRenderer::e($label);
+                    return self::e($label);
                 }
                 $page = NormalizedPageRepository::lookup($this->db, $slug);
                 $target = $page['slug'] ?? $slug;
                 $cardMeta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $label, 'hash' => ''];
                 $class = $page ? '' : ' class="link_nok text-danger"';
-                return '<a' . $class . ' href="' . WikiRenderer::e(rtrim($this->config['frontend_url'], '/')
-                    . '/' . rawurlencode($target) . '/') . '">' . WikiRenderer::e($label) . '</a>';
+                return '<a' . $class . ' href="' . self::e(rtrim($this->config['frontend_url'], '/')
+                    . '/' . rawurlencode($target) . '/') . '">' . self::e($label) . '</a>';
             }
         );
         $this->merge($meta, $cardMeta, true);
@@ -280,11 +290,11 @@ final class MarkdownRenderer
         $name = rawurldecode($path);
         $row = NormalizedPageRepository::lookup($this->db, $name);
         if (!$row || !$row['is_searchable'] || $row['kind'] === 'system' || $row['kind'] === 'image') {
-            return '<strong>Página incluída não encontrada: ' . WikiRenderer::e($name) . '</strong>';
+            return '<strong>Página incluída não encontrada: ' . self::e($name) . '</strong>';
         }
         $section = $options === 'parte=introducao' ? '!' : $fragment;
         $meta['includes'][] = [$row['slug'], $section];
-        $source = MarkdownSyntax::section($row['source'] ?? '', $section, true, includeSubsections: $options !== 'subsecoes=nao');
+        $source = MarkdownSyntax::section($row['source'] ?? '', $section, includeSubsections: $options !== 'subsecoes=nao');
         $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
         $included = $this->render($source, $row['slug'], $templates, $stack);
         $this->merge($meta, $included);

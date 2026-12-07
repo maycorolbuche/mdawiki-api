@@ -83,14 +83,14 @@ REGEX,
         });
     }
 
-    public static function section(string $source, string $section, bool $markdown, bool $includeSubsections = true): string
+    public static function section(string $source, string $section, bool $includeSubsections = true): string
     {
         if ($section === '') return $source;
         $level = null;
         $inside = $section === '!';
         $done = false;
         $result = [];
-        $pattern = $markdown ? '/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/u' : '/^(={2,6})([^=]+)\1\s*$/u';
+        $pattern = '/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/u';
         $mark = bin2hex(random_bytes(10));
         $marked = self::lines($source, static fn (string $line): string =>
             preg_match($pattern, $line) ? $mark . $line : $line);

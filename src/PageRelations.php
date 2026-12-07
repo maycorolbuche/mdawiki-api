@@ -15,7 +15,7 @@ final class PageRelations
     {
     }
 
-    public function replace(int $pageId, string $source, array $rendered, ?array $categoryIds = null): void
+    public function replace(int $pageId, array $rendered, ?array $categoryIds = null): void
     {
         foreach (['page_categories', 'page_links', 'page_missing_links', 'page_external_links', 'page_redirects', 'page_includes',
             'page_headings', 'page_images', 'page_videos'] as $table) {
@@ -48,11 +48,6 @@ final class PageRelations
         }
 
         $includes = $rendered['includes'];
-        if (!isset($rendered['markdown'])) {
-            preg_match_all('~{{Incluir:([^{}]+)}}~iu', $source, $matches);
-            $includes = array_map(static fn (string $include): array =>
-                array_pad(explode('#', trim($include), 2), 2, ''), $matches[1]);
-        }
         foreach ($includes as $i => [$name, $section]) {
             $id = $this->target(trim($name));
             if ($id !== null && $id !== $pageId) {
