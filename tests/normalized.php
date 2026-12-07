@@ -571,7 +571,7 @@ check(count($history->body['data']['revisions']) === 1, 'Vincular a imagem nova 
 
 $csrf = $auth->handle('GET', '/v1/auth/session', [], $origin)->body['data']['csrf_token'];
 $registration = ['name' => 'Conta Nova', 'email' => 'new-normalized@example.test',
-    'password' => 'abc123', 'password_confirmation' => 'abc123'];
+    'password' => 'Abc1!2', 'password_confirmation' => 'Abc1!2'];
 $lastUserId = (int) $db->query('SELECT MAX(id) FROM users')->fetchColumn();
 $register = $auth->handle('POST', '/v1/auth/register', [], $origin, $registration, $csrf);
 check($register->status === 200, 'Cadastro na base migrada falhou: ' . json_encode($register->body));

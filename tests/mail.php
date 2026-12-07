@@ -29,7 +29,7 @@ $accounts = new Accounts($db, new Session(), $config, $send, $mail);
 
 $email = 'mail-new@example.test';
 $registration = ['name' => 'Nome <Teste>', 'email' => $email,
-    'password' => 'abc123', 'password_confirmation' => 'abc123'];
+    'password' => 'Abc1!2', 'password_confirmation' => 'Abc1!2'];
 $accounts->register($registration);
 $user = $db->one('SELECT password_hash FROM users WHERE email = ?', [$email]);
 checkMail(count($messages) === 3, 'Sends activation, blind copy and admin notice');
@@ -43,7 +43,7 @@ checkMail($admin['subject'] === '[user][new] Nome <Teste>' && $admin['to'] === '
 checkMail(str_contains($admin['body'], '&lt;Teste&gt;') && str_contains($admin['body'], $email)
     && !str_contains($admin['body'], $user['password_hash']), 'Administrative profile safely includes user data');
 $accounts->activation(['code' => $code, 'email' => $email]);
-$accounts->login(['email' => $email, 'password' => 'abc123']);
+$accounts->login(['email' => $email, 'password' => 'Abc1!2']);
 $accounts->update(['NOME' => 'Nome alterado']);
 checkMail(end($messages)['subject'] === '[user][update] Nome alterado', 'Profile changes notify admins');
 $pages = new NormalizedPages($db, $accounts, new MarkdownRenderer($db, $config), $mail);

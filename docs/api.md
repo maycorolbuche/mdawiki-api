@@ -16,6 +16,7 @@ A API mantém as rotas públicas abaixo e adiciona os fluxos do aplicativo. Nenh
 | POST /v1/auth/forgot | email; resposta genérica e envio do link para conta ativa |
 | POST /v1/auth/reset | email, token, password, password_confirmation; token de uso único válido por uma hora |
 | GET ou PUT /v1/profile | Perfil próprio; escrita aceita somente campos cadastrais permitidos |
+| POST /v1/profile/password | current_password, password, password_confirmation; mantém a sessão atual e invalida as demais |
 | POST /v1/profile/photo | data: imagem raster quadrada em data URL |
 | GET /v1/pages/{slug}/editor | title, source, format, exists, media, base_version; requer login/permissão |
 | PUT /v1/pages/{slug} | title, source, base_version; cria ou salva revisão, HTTP 409 em conflito |
@@ -30,6 +31,8 @@ A API mantém as rotas públicas abaixo e adiciona os fluxos do aplicativo. Nenh
 | GET /v1/admin/users | Papel admin; campos cadastrais, sem credenciais |
 | PUT /v1/images/{slug} | data: imagem em data URL e base_version |
 | POST /v1/visits | slug; contador diário público, com debounce e sem contagem no build |
+
+Cadastro, alteração e redefinição exigem uma nova senha com pelo menos 6 caracteres, uma letra maiúscula, um número decimal e um símbolo ou pontuação. A confirmação deve coincidir. Senhas existentes continuam aceitas no login e no campo de senha atual.
 
 Tipos de catálogo: paginas, categorias, imagens, videos, documentacao/codigos, listas, links_inexistentes, paginas_sem_categoria, redirecionamentos, imagens_sem_pagina, imagens_inexistentes. `atualizar` exige administrador. Diretório de usuários aceita filtros NOME, APELIDO, EMAIL, CIDADE, ESTADO, CLUBE, ASSOCIACAO, TIPO_CLUBE, ATIVO e HAS_PHOTO (S/N).
 
