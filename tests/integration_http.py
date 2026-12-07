@@ -57,7 +57,7 @@ def request(path, method="GET", data=None, token="", request_origin=origin):
 
 with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
     env = dict(os.environ, APP_KEY="test-key-" * 8, ALLOWED_ORIGINS=origin, FRONTEND_URL=origin,
-               DB_HOST="127.0.0.1", DB_PORT="3306", DB_DATABASE="mdawiki_test", DB_USERNAME="root", DB_PASSWORD="test", DB_CHARSET="latin1",
+               DB_HOST="127.0.0.1", DB_PORT="3306", DB_DATABASE="mdawiki_test", DB_USERNAME="root", DB_PASSWORD="test",
                SESSION_SECURE="false", STORAGE_DIR=storage, MEDIA_ROOT=storage + "/media", MEDIA_PUBLIC_URL=base + "/media",
                SMTP_HOST="127.0.0.1", SMTP_PORT=str(smtp.server_address[1]), SMTP_SECURE="none", SMTP_USERNAME="", SMTP_PASSWORD="", SMTP_FROM="ci@example.test")
     with open(storage + "/server.log", "wb") as log:
@@ -141,6 +141,8 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             message = email.message_from_string(messages[0], policy=policy.default)
             assert "site.mda.wiki.br/p/ativar-conta" in message.get_body(preferencelist=("plain",)).get_content()
             assert b"<?php" not in request("/media/wiki/..%2F..%2F..%2Fconfig%2Fbootstrap.php")[2]
+            subprocess.run(["php", "bin/rebuild-normalized-pages.php"], check=True, env=env)
+            subprocess.run(["php", "bin/maintenance.php"], check=True, env=env)
             print("Native PHP HTTP, cookies, CSRF, CORS, private reads and SMTP integration passed.")
         finally:
             server.terminate()

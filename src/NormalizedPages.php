@@ -5,7 +5,7 @@ namespace MDAWiki;
 
 final class NormalizedPages
 {
-    public function __construct(private Database $db, private Accounts $accounts, private WikiRenderer $renderer, private ?WikiMail $notifications = null)
+    public function __construct(private Database $db, private Accounts $accounts, private MarkdownRenderer $renderer, private ?WikiMail $notifications = null)
     {
     }
 
@@ -130,7 +130,7 @@ final class NormalizedPages
         $source = $body['source'] ?? null;
         $this->validateSource($source);
         $source = $this->normalizeMarkdownLinks($source);
-        $preview = $this->renderer->renderMarkdown($source, $page['slug'], $templates);
+        $preview = $this->renderer->render($source, $page['slug'], $templates);
         return ['html' => $this->renderer->previewHtml($preview['html'])];
     }
 
@@ -306,7 +306,7 @@ final class NormalizedPages
             } elseif ($restore !== null) {
                 $redirectId = null;
             }
-            $rendered = $this->renderer->renderMarkdown($source, $page['slug'], $templates);
+            $rendered = $this->renderer->render($source, $page['slug'], $templates);
             $rendered['redirect_id'] = $redirectId;
             $edited = !$rebuild && ($new || $title !== $page['title'] || $source !== ($page['source'] ?? '')
                 || $categoryIds !== $currentIds || $templates !== $currentTemplates || $redirectId !== $currentRedirectId);
@@ -330,7 +330,7 @@ final class NormalizedPages
             $this->db->run('UPDATE pages SET rendered_html = ?, plain_text = ?, rebuilt_at = ? WHERE id = ?',
                 [$rendered['html'], $rendered['text'], $now, $page['id']]);
             if ($new) $relations->resolveMissing((int) $page['id'], $page['identifier']);
-            $relations->replace((int) $page['id'], $source, $rendered, $categoryIds);
+            $relations->replace((int) $page['id'], $rendered, $categoryIds);
             if ($page['rendered_html'] !== $rendered['html']) {
                 $this->db->run('INSERT INTO page_rebuild_queue (page_id)
                     SELECT DISTINCT page_id FROM page_includes WHERE target_page_id = ? AND page_id <> ?

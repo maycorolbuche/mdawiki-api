@@ -2,9 +2,8 @@
 declare(strict_types=1);
 
 use MDAWiki\Application;
-use MDAWiki\LegacyPageRepository;
 use MDAWiki\NormalizedPageRepository;
-use MDAWiki\{Database,Features,HttpError,Session,Mailer,Media};
+use MDAWiki\{Database,Features,Session,Mailer,Media};
 
 // PHP diagnostics belong in the server log, so the HTTP body stays JSON.
 ini_set('display_errors', '0');
@@ -12,21 +11,9 @@ ini_set('log_errors', '1');
 
 $config = require dirname(__DIR__) . '/config/bootstrap.php';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$config['normalized_read_only'] = true;
-$config['normalized_editor'] = true;
 $database = static function () use ($config): Database {
     static $db = null;
-    if ($db === null) {
-        $pdo = LegacyPageRepository::connect($config['db'], $config['public_max_level'])->connection();
-        $hasNormalizedSchema = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pages' AND COLUMN_NAME = 'identifier'")->fetchColumn() === 1;
-        if (!$hasNormalizedSchema) {
-            throw new HttpError(503, 'database_schema_mismatch', 'Configure a API para usar o banco de dados normalizado.');
-        }
-        $pdo->exec('SET NAMES utf8mb4');
-        $db = new Database($pdo);
-    }
-    return $db;
+    return $db ??= Database::connectNormalized($config['db']);
 };
 $repository = static fn () => NormalizedPageRepository::forPublicRequests($database(), $config);
 $app = new Application($repository, $config, static function () use ($config, $database) {

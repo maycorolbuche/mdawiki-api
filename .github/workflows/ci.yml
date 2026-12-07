@@ -23,25 +23,19 @@ jobs:
       - run: php tests/run.php
       - run: php tests/admin-files.php
       - run: php tests/admin-users.php
-      - run: php tests/features.php
-      - run: php tests/mail.php
-      - run: php tests/features.php
-        env:
-          TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=mdawiki_test;charset=latin1
-          TEST_MYSQL_USER: root
-          TEST_MYSQL_PASSWORD: test
       - run: composer install --no-interaction --no-progress --prefer-dist
       - run: php tests/markdown.php
       - run: php tests/mailer.php
-      - run: php tests/mail.php
-        env:
-          TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=mdawiki_test;charset=latin1
-          TEST_MYSQL_USER: root
-          TEST_MYSQL_PASSWORD: test
       - uses: actions/upload-artifact@v4
         with:
           name: composer-lock
           path: composer.lock
           retention-days: 3
       - run: python3 tests/integration_http.py
+      - run: php tests/mail.php
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: mdawiki_test
+          DB_USERNAME: root
+          DB_PASSWORD: test
       - run: php tests/normalized.php
