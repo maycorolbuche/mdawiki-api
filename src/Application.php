@@ -74,6 +74,8 @@ final class Application
                 $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|disambiguations)$|media$|profile/photo$|pages/|images/)~', $path);
                 $response = $mediaWrite ? MediaStorage::withWriteLock($this->config['storage_dir'], $dispatch) : $dispatch();
                 return new Response($response->status,$response->body,$headers+$response->headers,$response->rawBody);
+            } catch (HttpError $error) {
+                return new Response($error->status, ['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]], $headers);
             } catch (Throwable $error) {
                 $id=bin2hex(random_bytes(8));error_log('['.$id.'] '.$error);
                 return new Response(503,['error'=>['code'=>'service_unavailable','message'=>'Falha ao processar a solicitação.','request_id'=>$id,'details'=>ErrorDetails::describe($error,'feature_request',(bool)($this->config['debug'] ?? false),$this->config)]],$headers);
@@ -147,6 +149,8 @@ final class Application
                 return new Response(404, ['error' => $error], $headers);
             }
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota da API não encontrada. O banco de dados não foi consultado.', 'details' => ['layer' => 'routing', 'method' => $method, 'path' => $path, 'database' => 'not_checked', 'routes' => $this->routes()]]], $headers);
+        } catch (HttpError $error) {
+            return new Response($error->status, ['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]], $headers);
         } catch (Throwable $error) {
             $id = bin2hex(random_bytes(8));
             error_log('[' . $id . '] ' . $error);
