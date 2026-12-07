@@ -85,33 +85,6 @@ final class PageTemplates
         return array_values(array_replace(array_intersect_key(self::FIELDS, $templates), $templates));
     }
 
-    public static function cleanLegacyRevisionMeta(string $type, array $meta): array
-    {
-        foreach ($meta as $key => $value) {
-            if (is_string($value)) $meta[$key] = self::cleanLegacyField($value, $key);
-        }
-        if ($type === 'person') {
-            $positions = [];
-            foreach ($meta['positions'] as $position) {
-                foreach ($position as $key => $value) $position[$key] = self::cleanLegacyField($value, $key);
-                if ($position['title'] !== '') $positions[] = $position;
-                if (count($positions) === 100) break;
-            }
-            $meta['positions'] = $positions;
-        }
-        foreach (self::invalidHonorFields($type, $meta) as $key) $meta[$key] = '';
-        return $meta;
-    }
-
-    private static function cleanLegacyField(string $value, string $key): string
-    {
-        try {
-            return self::field($value, $key);
-        } catch (HttpError) {
-            return '';
-        }
-    }
-
     private static function invalidHonorFields(string $type, array $fields): array
     {
         if ($type === 'person') return [];
