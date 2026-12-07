@@ -23,8 +23,8 @@ final class NormalizedImages
             return null;
         }
         return $this->db->one('SELECT i.*, f.storage_key FROM images i LEFT JOIN files f ON f.id = i.file_id
-            WHERE i.identifier = ? OR i.legacy_identifier = ? ORDER BY i.identifier = ? DESC LIMIT 1' . ($lock ? ' FOR UPDATE' : ''),
-            [$identifier, 'imagem@' . Database::id(preg_replace('/^imagem@/iu', '', $name)), $identifier]);
+            WHERE i.identifier = ?' . ($lock ? ' FOR UPDATE' : ''),
+            [$identifier]);
     }
 
     public function ensureReference(string $name): int|string|null

@@ -133,7 +133,7 @@ check(str_contains($rendered['html'], 'Introdução.') && !str_contains($rendere
 check(MarkdownSyntax::video('https://example.org/watch?v=BS91_v7CYp0') === null, 'O vídeo deve exigir um provedor permitido.');
 $rendered = $renderer->render('<script>alert(1)</script>' . "\n\n[Link](javascript:alert%281%29)", 'Teste');
 check(!str_contains($rendered['html'], '<script') && !str_contains($rendered['html'], 'javascript:'), 'HTML e URLs inválidos devem ser filtrados.');
-$db->pdo->exec('CREATE TABLE images (identifier TEXT, legacy_identifier TEXT, file_id INT);
+$db->pdo->exec('CREATE TABLE images (identifier TEXT, file_id INT);
     CREATE TABLE files (id INTEGER PRIMARY KEY, storage_key TEXT);');
 $converted = "| Foto | Vídeo |\n| --- | --- |\n| ![Barraca](/i/Barraca){width=300} | ::video[https://www.youtube.com/watch?v=BS91_v7CYp0]{width=330 height=185} |\n\n**Observação:** Texto\n\nPequena\\\nMédia\n";
 $rendered = $renderer->render($converted, 'Teste');
