@@ -152,7 +152,11 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                 assert "/p/redefinir-senha?email=admin%40example.test" in plain
                 reset_tokens.append(re.search(r"token=([a-f0-9]{64})", plain)[1])
             assert len(messages) == 2 and reset_tokens[0] != reset_tokens[1]
-            reset = known | {"password": "new-password-123", "password_confirmation": "new-password-123"}
+            reset = known | {"password": "New!12", "password_confirmation": "New!12"}
+            for invalid in ("Ab!12", "abc1!2", "Abc123", "Abc!de"):
+                fields = {"password": invalid, "password_confirmation": invalid}
+                status, _, error = request("/v1/auth/reset", "POST", reset | fields | {"token": reset_tokens[1]}, csrf)
+                assert status == 422 and error["error"]["code"] == "invalid_password", error
             assert request("/v1/auth/reset", "POST", reset | {"token": reset_tokens[0]}, csrf)[0] == 422
             assert request("/v1/auth/reset", "POST", reset | unknown | {"token": reset_tokens[1]}, csrf)[0] == 422
             status, _, result = request("/v1/auth/reset", "POST", reset | {"token": reset_tokens[1]}, csrf)
@@ -163,11 +167,32 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             status, _, result = request("/v1/auth/login", "POST", known | {"password": reset["password"]}, csrf)
             assert status == 200, result
             csrf = result["data"]["csrf_token"]
+            pending = request("/v1/auth/forgot", "POST", known, csrf)
+            assert pending[0] == 200
+            message = email.message_from_string(messages[-1], policy=policy.default)
+            plain = message.get_body(preferencelist=("plain",)).get_content()
+            pending_token = re.search(r"token=([a-f0-9]{64})", plain)[1]
+            change = {"current_password": reset["password"], "password": "Ábc1!2", "password_confirmation": "Ábc1!2"}
+            status, _, error = request("/v1/profile/password", "POST", change | {"current_password": "wrong"}, csrf)
+            assert status == 422 and error["error"]["code"] == "invalid_current_password", error
+            status, _, error = request("/v1/profile/password", "POST", change | {
+                "password": "Abc123", "password_confirmation": "Abc123",
+            }, csrf)
+            assert status == 422 and error["error"]["code"] == "invalid_password", error
+            status, _, result = request("/v1/profile/password", "POST", change, csrf)
+            assert status == 200 and result["data"]["csrf_token"] != csrf, result
+            csrf = result["data"]["csrf_token"]
+            assert request("/v1/profile")[0] == 200
+            assert request("/v1/auth/reset", "POST", reset | {"token": pending_token}, csrf)[0] == 422
             messages.clear()
             assert request("/v1/auth/logout", "POST", {}, csrf)[0] == 200
             assert request("/v1/profile")[0] == 401
             csrf = request("/v1/auth/session")[2]["data"]["csrf_token"]
-            status, _, result = request("/v1/auth/register", "POST", {"name": "HTTP Test", "email": "http@example.test", "password": "http-password-123", "password_confirmation": "http-password-123"}, csrf)
+            status, _, error = request("/v1/auth/register", "POST", {
+                "name": "HTTP Test", "email": "http@example.test", "password": "Abc123", "password_confirmation": "Abc123",
+            }, csrf)
+            assert status == 422 and error["error"]["code"] == "invalid_password", error
+            status, _, result = request("/v1/auth/register", "POST", {"name": "HTTP Test", "email": "http@example.test", "password": "Http!1", "password_confirmation": "Http!1"}, csrf)
             assert status == 200, result
             assert len(messages) == 1
             message = email.message_from_string(messages[0], policy=policy.default)

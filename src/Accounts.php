@@ -27,9 +27,14 @@ final class Accounts
         }
         return hash_equals($hash, md5($password));
     }
-    private function password(array $body, int $minimum = 10): string {
+    private function password(array $body): string
+    {
         $password = $body['password'] ?? '';
-        if (!is_string($password) || mb_strlen($password) < $minimum || strlen($password) > 1024) throw new HttpError(422, 'invalid_password', "Use uma senha com pelo menos {$minimum} caracteres.");
+        if (!is_string($password) || strlen($password) > 1024 || !mb_check_encoding($password, 'UTF-8')
+            || mb_strlen($password, 'UTF-8') < 6 || !preg_match('/\p{Lu}/u', $password)
+            || !preg_match('/\p{Nd}/u', $password) || !preg_match('/[\p{P}\p{S}]/u', $password)) {
+            throw new HttpError(422, 'invalid_password', 'Use pelo menos 6 caracteres, com uma letra maiúscula, um número e um símbolo.');
+        }
         if ($password !== ($body['password_confirmation'] ?? null)) throw new HttpError(422, 'password_mismatch', 'A confirmação de senha está diferente.');
         return $password;
     }
@@ -135,7 +140,7 @@ final class Accounts
     }
     public function logout(): array { $this->session->data = []; $this->session->rotate(); return $this->session(); }
     public function register(array $body): array {
-        $email = $this->email($body['email'] ?? null); $password = $this->password($body, 6);
+        $email = $this->email($body['email'] ?? null); $password = $this->password($body);
         $name = trim(is_string($body['name'] ?? null) ? $body['name'] : '');
         if (mb_strlen($name) < 2 || mb_strlen($name) > 150) throw new HttpError(422, 'invalid_name', 'Informe seu nome.');
         $this->hash($password, 0);
@@ -311,6 +316,37 @@ final class Accounts
         $code = is_string($body['code'] ?? null) ? $body['code'] : '';
         $email = preg_match('/^[0-9]{6}$/D', $code) ? $this->email($body['email'] ?? null) : null;
         return $this->activateNormalized($code, $email);
+    }
+
+    public function changePassword(array $body): array
+    {
+        $user = $this->current(true);
+        $password = $this->password($body);
+        $current = $body['current_password'] ?? null;
+        if (!is_string($current) || strlen($current) > 1024 || !$this->verify($current, $user)) {
+            throw new HttpError(422, 'invalid_current_password', 'Senha atual incorreta.');
+        }
+
+        $id = (int) $user['ID'];
+        $hash = $this->hash($password, $id, bin2hex(random_bytes(16)));
+        $pdo = $this->db->pdo;
+        $pdo->beginTransaction();
+        try {
+            $updated = $this->db->run('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND is_active = 1 AND password_hash = ?', [$hash, $id, $user['SENHA']]);
+            if ($updated->rowCount() !== 1) {
+                throw new HttpError(409, 'password_changed', 'A senha foi alterada. Entre novamente.');
+            }
+            $this->db->run('DELETE FROM user_password_resets WHERE user_id = ?', [$id]);
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+        $this->session->rotate();
+        $this->session->data['fingerprint'] = hash('sha256', $hash);
+        $remaining = $this->session->data['expires'] - time();
+        if ($remaining > 43200) $this->session->remember($remaining);
+        return $this->session() + ['message' => 'Senha alterada.'];
     }
 
     public function update(array $body): array {

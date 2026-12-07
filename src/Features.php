@@ -76,6 +76,7 @@ final class Features
                 $method==='POST' && $path==='/v1/auth/reset' => $this->accounts->resetPassword($body),
                 $method==='GET' && $path==='/v1/profile' => $this->accounts->profile($this->accounts->current(true)),
                 $method==='PUT' && $path==='/v1/profile' => $this->accounts->update($body),
+                $method==='POST' && $path==='/v1/profile/password' => $this->accounts->changePassword($body),
                 $method==='POST' && $path==='/v1/profile/photo' => $this->photo($body),
                 $method === 'GET' && $path === '/v1/image-suggestions'
                     => $this->imageSuggestions($query),
