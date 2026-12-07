@@ -73,3 +73,7 @@ Em bases existentes, faça backup e aplique [a migration 013](../migrations/013_
 ### Remover a tabela de backup da conversão Markdown
 
 Em bases existentes, exporte a estrutura e os dados de `page_markdown_backups` e guarde a exportação antes de aplicar [a migration 014](../migrations/014_drop_page_markdown_backups.sql). A tabela contém a fonte wiki guardada na conversão. A migration exclui essa tabela da base ativa e preserva as páginas e suas revisões. O schema de instalações novas já dispensa a tabela.
+
+### Remover o identificador legado de imagens
+
+Em bases existentes, faça backup e publique primeiro a API que consulta imagens pelo identificador canônico. Depois de substituir as instâncias anteriores, aplique [a migration 015](../migrations/015_drop_images_legacy_identifier.sql). Endereços que dependiam exclusivamente do valor em `images.legacy_identifier` deixam de resolver na API nova. Instalações novas já dispensam a coluna.

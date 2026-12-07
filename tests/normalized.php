@@ -52,10 +52,22 @@ $db->prepare("INSERT INTO users (id, email, name, password_hash, is_active, publ
     VALUES (100, 'migrated@example.test', 'Editor', ?, 1, ?, ?)")->execute([md5('legacy-password'), $publicId, $avatar]);
 $db->prepare("INSERT INTO files (id, sha256, storage_key, mime_type, size_bytes) VALUES (1, ?, ?, 'image/gif', ?)")
     ->execute([$hash, $key, strlen($gif)]);
+check($db->query("SHOW COLUMNS FROM images LIKE 'legacy_identifier'")->fetchColumn() === false,
+    'Instalações novas não devem criar a coluna antiga de imagens.');
+$db->exec('ALTER TABLE images ADD COLUMN legacy_identifier VARCHAR(250)
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_bin UNIQUE');
 $db->exec("INSERT INTO images (identifier, slug, title, meta, file_id, legacy_identifier, access_level_id, created_by, created_at)
-    VALUES ('sample', 'Sample', 'Imagem', '{\"width\":1}', 1, 'imagem@sample', 1, 100, '2020-01-01')");
+    VALUES ('sample', 'Sample', 'Imagem', '{\"width\":1}', 1, 'imagem@nome_antigo', 1, 100, '2020-01-01')");
 $db->exec("INSERT INTO image_revisions (image_id, file_id, created_by, created_at)
     VALUES (1, 1, 100, '2020-01-01'), (1, 1, 100, '2020-01-02'), (1, 1, 100, '2020-01-03'), (1, 1, 100, '2020-01-04')");
+$imageSnapshot = 'SELECT id, identifier, slug, file_id, meta FROM images ORDER BY id';
+$beforeDropImageIdentifier = $db->query($imageSnapshot)->fetchAll(PDO::FETCH_ASSOC);
+$dropImageIdentifier = file_get_contents(__DIR__ . '/../migrations/015_drop_images_legacy_identifier.sql');
+$db->exec($dropImageIdentifier);
+$db->exec($dropImageIdentifier);
+check($db->query("SHOW COLUMNS FROM images LIKE 'legacy_identifier'")->fetchColumn() === false
+    && $db->query($imageSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDropImageIdentifier,
+    'A migration deve preservar a imagem, remover a coluna antiga e permitir reexecução.');
 $db->exec("INSERT INTO pages (id, legacy_identifier, identifier, slug, title, source, rendered_html, is_searchable, kind)
     VALUES (1, 'article', 'especialidade-teste', 'EspéciAlidade-Teste', 'EspéciAlidade Teste', 'Editado', '<p>Editado</p>', 1, 'article')");
 $db->exec("INSERT INTO page_revisions (page_id, revision_number, slug, source, source_format, rendered_html, created_by, created_at)
@@ -233,6 +245,10 @@ check($auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, 'wrong'
 $login = $auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, $initial->body['data']['csrf_token']);
 check($login->status === 200 && (int) $login->body['data']['user']['ID'] === 100, 'Login do usuário migrado falhou.');
 check($login->body['data']['user']['photo'] === $publicUser->body['data']['photo'], 'Avatar migrado não apareceu na sessão.');
+check($auth->handle('GET', '/v1/images/imagem@Sample', [], $origin)->status === 200,
+    'O prefixo antigo ainda deve funcionar com o identificador canônico.');
+check($auth->handle('GET', '/v1/images/Nome_Antigo', [], $origin)->status === 404,
+    'Um nome que existia apenas na coluna removida deve retornar 404.');
 check($auth->handle('GET', '/v1/images/Sample', [], $origin)->status === 200, 'Imagem migrada indisponível.');
 $db->exec("UPDATE pages SET is_searchable = 1 WHERE id = 1");
 $slug = '/v1/pages/Especialidade_Teste';
