@@ -188,7 +188,7 @@ final class NormalizedPages
         return $this->page($canonical, true);
     }
 
-    private function renamePage(array $page, string $slug, string $identifier, array $user, string $now): array
+    private function renamePage(array $page, string $slug, string $identifier): array
     {
         $conflict = new HttpError(409, 'page_name_taken', 'Já existe uma página com esse nome.');
         if (NormalizedPageRepository::lookup($this->db, $slug) !== null) {
@@ -201,22 +201,6 @@ final class NormalizedPages
             if ((int) ($error->errorInfo[1] ?? 0) !== 1062) throw $error;
             throw $conflict;
         }
-
-        $oldTitle = str_replace(['-', '_'], ' ', $page['slug']);
-        $this->db->run("INSERT INTO pages
-            (identifier, slug, title, kind, source, rendered_html, plain_text, is_searchable, view_count,
-             created_by, updated_by, created_at, updated_at, rebuilt_at)
-            VALUES (?, ?, ?, 'article', '', '', '', ?, 0, ?, ?, ?, ?, ?)",
-            [$page['identifier'], $page['slug'], $oldTitle, $page['is_searchable'],
-             $user['ID'], $user['ID'], $now, $now, $now]);
-        $redirectId = (int) $this->db->pdo->lastInsertId();
-        $this->db->run('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (?, ?, 1)',
-            [$redirectId, $page['id']]);
-        $this->db->run("INSERT INTO page_revisions
-            (page_id, revision_number, slug, title, source, rendered_html, category_ids, templates, redirect_target_id,
-             is_searchable, access_level_id, created_by, is_expired, created_at)
-            VALUES (?, 1, ?, ?, '', '', '[]', '[]', ?, ?, 1, ?, 0, ?)",
-            [$redirectId, $page['slug'], $oldTitle, $page['id'], $page['is_searchable'], $user['ID'], $now]);
 
         return array_replace($page, ['slug' => $slug, 'identifier' => $identifier]);
     }
@@ -317,7 +301,7 @@ final class NormalizedPages
                         // A revision from before a rename can restore content without moving the page back.
                         $title = $page['title'];
                     } else {
-                        $page = $this->renamePage($page, $titleSlug, $titleIdentifier, $user, $now);
+                        $page = $this->renamePage($page, $titleSlug, $titleIdentifier);
                         $renamed = true;
                     }
                 }

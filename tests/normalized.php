@@ -1038,20 +1038,24 @@ $invalidRename = $auth->handle('PUT', $oldRenamePath, [], $origin, array_replace
 $newRenamePath = '/v1/pages/' . rawurlencode('Artigo-Renomeado-Téste');
 check($invalidRename->status === 422 && $auth->handle('GET', $newRenamePath, [], $origin)->status === 404
     && empty($auth->handle('GET', $oldRenamePath, [], $origin)->body['data']['redirect_slug']),
-    'Falha na gravação deve reverter a mudança de endereço e o redirect.');
+    'Falha na gravação deve reverter a mudança de endereço.');
 $renamed = $auth->handle('PUT', $oldRenamePath, [], $origin, $renameBody, $csrf);
 check($renamed->status === 200 && $renamed->body['data']['slug'] === 'Artigo-Renomeado-Téste',
     'Salvar deve abrir a página no endereço novo.');
 check($db->query("SELECT id FROM pages WHERE identifier = 'artigo-renomeado-teste'")->fetchColumn() === $originalId
-    && $auth->handle('GET', $oldRenamePath, [], $origin)->body['data']['redirect_slug'] === 'Artigo-Renomeado-Téste'
+    && $auth->handle('GET', $oldRenamePath, [], $origin)->status === 404
     && count($auth->handle('GET', $newRenamePath . '/history', [], $origin)->body['data']['revisions']) === 3,
-    'O endereço antigo deve redirecionar, e a página deve manter o ID e as revisões.');
-$includeRename = $auth->handle('POST', $newRenamePath . '/preview', [], $origin, [
-    'source' => '::incluir[/Artigo-Para-Renomear]',
-], $csrf);
-check($includeRename->status === 422, 'Incluir o próprio artigo pelo endereço antigo também é um ciclo.');
+    'O endereço anterior deve ficar livre, e a página deve manter o ID e as revisões.');
 $restoredRename = $auth->handle('POST', $newRenamePath . '/restore', [], $origin, [
     'revision' => 1, 'base_version' => $renamed->body['data']['base_version'],
 ], $csrf);
 check($restoredRename->status === 200 && $restoredRename->body['data']['slug'] === 'Artigo-Renomeado-Téste',
     'Restaurar uma revisão anterior deve preservar o endereço atual.');
+
+$renamedBack = $auth->handle('PUT', $newRenamePath, [], $origin, array_replace($renameDraft, [
+    'base_version' => $restoredRename->body['data']['base_version'],
+]), $csrf);
+check($renamedBack->status === 200 && $renamedBack->body['data']['slug'] === 'Artigo-Para-Renomear'
+    && $db->query("SELECT id FROM pages WHERE identifier = 'artigo-para-renomear'")->fetchColumn() === $originalId
+    && $auth->handle('GET', $newRenamePath, [], $origin)->status === 404,
+    'Deve ser possível voltar ao nome anterior sem criar um redirecionamento.');
