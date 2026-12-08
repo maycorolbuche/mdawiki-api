@@ -289,6 +289,18 @@ final class MarkdownRenderer
         [$path, $fragment] = array_pad(explode('#', ltrim($target, '/'), 2), 2, '');
         $name = rawurldecode($path);
         $row = NormalizedPageRepository::lookup($this->db, $name);
+        $redirects = new PageRedirects($this->db);
+        $visited = [];
+        while ($row && $row['is_searchable'] && $row['kind'] === 'article' && trim($row['source'] ?? '') === '') {
+            if (isset($visited[$row['id']])) {
+                $row = null;
+                break;
+            }
+            $visited[$row['id']] = true;
+            $destination = $redirects->destination((int) $row['id']);
+            if ($destination === null) break;
+            $row = NormalizedPageRepository::lookup($this->db, $destination['slug']);
+        }
         if (!$row || !$row['is_searchable'] || $row['kind'] === 'system' || $row['kind'] === 'image') {
             return '<strong>Página incluída não encontrada: ' . self::e($name) . '</strong>';
         }
