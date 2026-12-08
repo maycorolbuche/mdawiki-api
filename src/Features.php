@@ -204,6 +204,13 @@ final class Features
     private function photo(array $body): array
     {
         $user = $this->accounts->current(true);
+        if (($body['clear'] ?? false) === true) {
+            if ($user['FOTO'] !== null) {
+                $this->db->run('UPDATE users SET avatar_filename = NULL, updated_at = NOW() WHERE id = ?', [(int) $user['ID']]);
+                $this->accounts->notifyProfile((int) $user['ID']);
+            }
+            return ['url' => null];
+        }
         $file = (new Media($this->config))->upload($body, 'users', true);
         $this->db->run('UPDATE users SET avatar_filename = ?, updated_at = NOW() WHERE id = ?', [$file['filename'], (int) $user['ID']]);
         $this->accounts->notifyProfile((int) $user['ID']);

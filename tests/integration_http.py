@@ -160,6 +160,13 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             }, csrf)
             assert status == 200, uploaded
             assert request(uploaded["data"]["url"].removeprefix(base))[2] == base64.b64decode(image)
+            status, _, avatar = request("/v1/profile/photo", "POST", {"data": "data:image/gif;base64," + image}, csrf)
+            assert status == 200 and avatar["data"]["url"], avatar
+            assert request("/v1/profile")[2]["data"]["photo"] == avatar["data"]["url"]
+            assert request("/v1/profile/photo", "POST", {"clear": True}, "invalid")[0] == 403
+            status, _, removed_avatar = request("/v1/profile/photo", "POST", {"clear": True}, csrf)
+            assert status == 200 and removed_avatar["data"]["url"] is None, removed_avatar
+            assert request("/v1/profile")[2]["data"]["photo"] is None
             messages.clear()
             known = {"email": "admin@example.test"}
             unknown = {"email": "unknown@example.test"}
