@@ -13,7 +13,10 @@ final class StudyMaterial
 
     public static function code(string $html): ?string
     {
-        if (!preg_match('~<template\b[^>]*\bclass\s*=\s*[\'"]mda-code[\'"][^>]*>(.*?)</template>~is', $html, $match)) return null;
+        // Both clubs emit mda-code. Use the marker immediately after the Pathfinders table.
+        if (!preg_match('~<table\b[^>]*\sclass\s*=\s*[\'"]templ_especialidade_dbv[\'"][^>]*>'
+            . '(?:(?!</table>).)*</table>\s*</div>\s*'
+            . '<template\b[^>]*\sclass\s*=\s*[\'"]mda-code[\'"][^>]*>(.*?)</template>~is', $html, $match)) return null;
         $code = trim(html_entity_decode(strip_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         return preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/D', $code) ? $code : null;
     }

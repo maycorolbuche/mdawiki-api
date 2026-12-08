@@ -7,12 +7,10 @@ final class NormalizedPageRebuild
 {
     public static function writer(Database $db, array $config): NormalizedPages
     {
-        $config['normalized_editor'] = true;
-        $config['normalized_read_only'] = true;
-        return new NormalizedPages($db, new Accounts($db, new Session(), $config, static fn () => null), new WikiRenderer($db, $config));
+        return new NormalizedPages($db, new Accounts($db, new Session(), $config, static fn () => null), new MarkdownRenderer($db, $config));
     }
 
-    public static function run(Database $db, array $config, bool $migrateCategories = false): int
+    public static function run(Database $db, array $config): int
     {
         $pages = self::writer($db, $config);
         $filter = "kind <> 'image' AND kind <> 'system'";
@@ -25,7 +23,7 @@ final class NormalizedPageRebuild
             foreach ($rows as $row) {
                 $after = (int) $row['id'];
                 try {
-                    $pages->rebuildCache($row['slug'], $migrateCategories);
+                    $pages->rebuildCache($row['slug']);
                     $processed++;
                 } catch (\Throwable $error) {
                     $failed++;

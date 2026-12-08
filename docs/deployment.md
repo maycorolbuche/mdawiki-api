@@ -1,6 +1,8 @@
 # Publicar a API independente
 
-O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Em seguida, aplique as migrations 002 e 005 antes de iniciar a API. Os arquivos `tests/schema.*.sql` são exclusivos dos testes.
+O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron executado no `mdawiki-site`. Para instalações novas, importe [o schema consolidado](../migrations/001_database.sql) em uma base MySQL vazia. O arquivo cria tabelas ausentes e não converte tabelas existentes. Em seguida, aplique as migrations 002 e 005 antes de iniciar a API.
+
+Configure `DB_DATABASE` para a base normalizada. A API HTTP devolve `503 database_schema_mismatch` em rotas de dados se a tabela `pages` com a coluna `identifier` estiver ausente. A rota `/health` verifica apenas o processo da API.
 
 1. Instale PHP 8.2+ com PDO MySQL, mbstring, DOM, sessões e suporte a imagens. Rode `composer install --no-dev --optimize-autoloader` e publique também `vendor/`.
 2. A raiz HTTP deve ser **somente `public/`**. Preserve `.env`, `var/` e o acervo entre deploys. A conta MySQL agora precisa de SELECT, INSERT, UPDATE e DELETE nas tabelas existentes; não precisa de ALTER/CREATE.
@@ -8,22 +10,20 @@ O frontend depende somente desta API. Não há includes, chamadas HTTP ou cron e
 4. Liste as origens exatas em `ALLOWED_ORIGINS`, sem barra final. Em produção use HTTPS e `SESSION_SECURE=true`. Para PHP local HTTP use `SESSION_SECURE=false` e inclua a origem/porta do Vite. Não use `*` com contas/sessões.
 5. Configure `SMTP_*` para o envio de e-mails.
 6. Preserve o diretório de mídia da instalação, incluindo `articles/` e `users/`.
-7. Agende `php /caminho/mdawiki-api/bin/maintenance.php` a cada cinco minutos usando o PHP correto da hospedagem. Ele reprocessa até 100 páginas marcadas, incluindo dependências de includes/imagens, e limpa limitadores expirados. Sitemap e HTML estático são gerados pelo build do frontend; home, estatísticas e listas consultam o banco atual.
+7. Agende `php /caminho/mdawiki-api/bin/maintenance.php` a cada cinco minutos usando o PHP correto da hospedagem. Ele tenta enviar e-mails pendentes e limpa visitas antigas e limitadores expirados. O reprocessamento de páginas ocorre na leitura; o comando em lote está na seção Editor Markdown. Sitemap e HTML estático são gerados pelo build do frontend; home, estatísticas e listas consultam o banco atual.
 8. Publique/recompile o frontend depois de esta API estar funcionando. Valide login, edição/prévia, histórico, recuperação por e-mail e uma imagem antes de desligar o serviço antigo.
 
 O GitHub Pages deve usar um domínio do mesmo site da API, por exemplo `site.mda.wiki.br` e `api.mda.wiki.br`. No endereço `github.io`, navegadores que bloqueiam cookies de terceiros podem impedir autenticação entre sites. O front continua estático; autenticação é feita por cookie HttpOnly na API, com CORS explícito, credenciais e token CSRF.
 
 ## Escritas e recuperação
 
-PAGINAS usa MyISAM no schema original; uma transação não pode prometer rollback atômico dessa tabela. O salvamento usa lock por página no armazenamento da API, versão otimista para rejeitar conflitos, revisões em PAGINAS_LOGS e um journal privado em `var/pending/`. Uma falha deixa a intenção recuperável e impede outro salvamento de apagar essa intenção. Rode `php bin/recover-pages.php` para reaplicar pendências; a recuperação acrescenta uma revisão, mantendo o histórico. Faça backup do banco, APP_KEY, armazenamento de mídia e pendências juntos.
-
-As senhas MD5 existentes são aceitas e atualizadas após login para um formato versionado PBKDF2-HMAC-SHA256 (600 mil iterações, salt individual derivado de APP_KEY, 116 bits armazenados) que cabe em SENHA varchar(32). Novas senhas usam esse formato; não há DDL. O PHP antigo não reconhece esse formato: voltar a usá-lo para autenticação exigiria redefinição de senha. A sessão expira em 12 horas, ou 30 dias com “manter conectado”; troca/redefinição de senha invalida as outras sessões na próxima consulta.
+O salvamento de páginas usa transações no banco normalizado e uma versão de edição para detectar conflitos. Faça backup do banco, da chave `APP_KEY` e do armazenamento de mídia. Contas importadas com senha em MD5 são atualizadas após a autenticação.
 
 Uploads novos aceitam PNG, JPEG, GIF, WebP e SVG sanitizado até 5 MB (20 megapixels para raster). SVGs existentes são copiados e servidos com CSP sandbox. Uploads de SVG com conteúdo ativo são rejeitados; restaurações de revisões removem esse conteúdo. Dados pessoais de usuários são exclusivos do titular ou de administradores nível 5.
 
 ## Validação
 
-`php tests/run.php` verifica o contrato público. `php tests/features.php` usa SQLite em memória. O CI também executa os fluxos no MySQL 8 com as definições originais das tabelas (incluindo MyISAM, latin1 e SENHA varchar(32)), sem usar dados de produção. Os testes cobrem autenticação, CSRF, permissões, hashes, e-mail simulado, restauração, relações, templates e consultas das listas. Credenciais SMTP e bytes dos registros reais ainda precisam da validação na hospedagem.
+O CI testa a API HTTP e os comandos operacionais com o schema normalizado em MySQL 8. A suíte também cobre CORS, CSRF, contas, histórico, relações, upload, busca, administração e entrega de e-mail.
 
 Aplique [a migration 002](../migrations/002_drop_pages_legacy_identifier.sql) após a 001 em instalações novas, ou uma vez na base existente antes de publicar a versão correspondente da API. Em produção, pause o tráfego da API durante a troca, pois a versão anterior depende da coluna removida.
 
@@ -31,35 +31,11 @@ Aplique [a migration 002](../migrations/002_drop_pages_legacy_identifier.sql) ap
 
 Em bases existentes, aplique [a migration 003](../migrations/003_page_revision_categories.sql) antes de publicar a API. O schema 001 de instalações novas já inclui essa coluna. Publique a API antes do frontend.
 
-Após aplicar a migration 003, faça backup da base normalizada e pause as edições durante a conversão. Na raiz da API, com `DB_DATABASE` apontando para essa base, execute:
-
-```sh
-php bin/migrate-page-categories.php
-```
-
-A rotina migra a página atual e todo o seu histórico em uma transação por página. As categorias atuais ficam em `page_categories` e cada revisão recebe seus próprios IDs em `page_revisions.category_ids`. Revisões sem categorias recebem `[]`. A rotina preserva as categorias já registradas, os demais trechos do texto, autores, datas e números de revisão. Categorias válidas que ainda não têm página são criadas pela mesma regra do editor.
-
-A saída informa o progresso e identifica as páginas com falha. O comando continua com as demais páginas e retorna código 1 se houver falhas. Depois de tratar a causa informada, execute novamente para concluir a conversão.
+As categorias atuais ficam em `page_categories` e cada revisão guarda os IDs em `page_revisions.category_ids`.
 
 ### Templates estruturados
 
-Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration reaproveita o índice anterior como `page_markup_index`, usado pelo reprocessamento quando uma imagem é cadastrada. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
-
-A migration altera apenas a estrutura. Os códigos legados presentes em páginas e revisões continuam no texto e continuam sendo renderizados. A conversão do acervo será tratada em uma etapa própria. Desambiguação, Mais Links, Referências e os demais templates seguem o fluxo legado.
-
-### Migrar templates legados
-
-Com a migration 004 aplicada, execute na raiz da API com a conexão configurada para o banco normalizado:
-
-```bash
-php bin/migrate-page-templates.php
-php bin/migrate-page-templates.php --apply
-```
-
-O primeiro comando simula e lista conflitos. Depois de conferir a saída e fazer backup, use `--apply` para gravar. O comando migra especialidades de Desbravadores e Aventureiros, biografias e avisos de obsolescência. As versões históricas recebem os próprios dados e preservam suas datas, autores e números. Os demais templates ficam no corpo original.
-
-A migração processa página e histórico na mesma transação, reprocessa o HTML da página atual e pode ser repetida. Casos como campos desconhecidos, datas sem conversão segura ou dois clubes para um mesmo aviso são reportados e preservados no legado. Um mandato terminado em `atual` fica sem data de fim. Os campos legados `Nome` e `Feitos` não fazem parte da nova ficha. Um aviso avulso vira uma ficha vazia de Desbravadores marcada como obsoleta.
-
+Em bases existentes aplique `004_structured_page_templates.sql` antes da API nova, com as edições pausadas durante a troca. O schema 001 já inclui a estrutura para instalações novas. A migration preserva o índice anterior em `page_markup_index`. O novo `page_templates` guarda os cards, com uma linha por tipo e página. `page_revisions.templates` guarda a lista de cada revisão nova.
 
 ### Renomear a tabela de imagens dos artigos
 
@@ -68,59 +44,40 @@ Em uma base existente, pause o tráfego e as rotinas da API, aplique
 uma vez na base normalizada e publique a versão que usa `page_images` antes
 de retomar o tráfego. O MySQL preserva os registros, índices e chaves estrangeiras.
 
-## Piloto do editor Markdown
+### Remover o índice de marcação legado
 
-Instale as dependências pelo `composer.lock` e aplique
-`migrations/008_page_source_format.sql` na base normalizada de teste antes de
-ativar esta versão da API. Publique o front compatível em seguida. O editor abre novos artigos em Markdown por padrão.
-`MARKDOWN_NEW_PAGES=false` seleciona o editor wiki para novos artigos. Artigos
-existentes usam o valor de `source_format`.
+Em bases existentes, faça backup e publique primeiro a versão da API que removeu o acesso a `page_markup_index` na exclusão de páginas. Depois de substituir todas as instâncias antigas da API, aplique [a migration 010](../migrations/010_drop_page_markup_index.sql) no banco. Para voltar a uma versão da API que ainda acessa essa tabela, restaure-a a partir do backup antes de voltar a versão. Instalações novas já usam o schema sem essa tabela.
 
-O conversor aceita o slug de uma página ou percorre a base em lotes. A saída é
-JSON por linha. `ready` indica que o conversor encontrou equivalência nas
-verificações automáticas. `review` aponta uma marcação pendente ou uma diferença.
-Confira a apresentação dos artigos piloto em uma cópia da base.
+## Editor Markdown
+
+A base normalizada usa Markdown no editor, nas inclusões, no reprocessamento e no histórico. Para reprocessar todas as páginas e seus vínculos, execute:
 
 ```sh
-php bin/migrate-pages-markdown.php > simulacao.ndjson
-php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --show-source
-php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --apply
-php bin/migrate-pages-markdown.php --page=Especialidade-de-Floricultura --rollback
+php bin/rebuild-normalized-pages.php
 ```
 
-`--apply` grava apenas páginas aptas e guarda a fonte original por página.
-`--rollback` exige um slug e a fonte Markdown ainda com o hash da conversão.
-Ambos reconstroem as relações pelo fluxo da API. O histórico anterior é
-preservado. O código de saída é 1 quando há páginas para revisar. Use o relatório
-para localizar cada ocorrência.
+As rotinas de conversão de páginas, revisões, categorias, templates e redirecionamentos pertencem às versões anteriores da API. Para recuperar um acervo ainda em wiki, use a versão correspondente em uma cópia da base até concluir a conversão.
 
-## Converter o histórico para Markdown
+### Remover a coluna de formato das páginas
 
-A partir desta versão, `page_revisions.source` armazena Markdown. A coluna de
-formato permanece em `pages`, pois artigos atuais ainda podem usar wiki.
+Em bases existentes, faça backup e publique primeiro a versão da API que já funciona sem `pages.source_format`. Depois de substituir as instâncias anteriores, execute [a migration 011](../migrations/011_drop_pages_source_format.sql). A coluna já está ausente nas instalações novas. Antes de voltar para uma versão que ainda exige a coluna, restaure-a a partir do backup.
 
-Para converter um artigo com todo o histórico dele em uma execução:
+### Remover a coluna de formato das revisões
 
-```sh
-php bin/migrate-pages-markdown.php --page=Especialidade-de-Evangelismo --apply
-```
+Faça backup e aplique [a migration 012](../migrations/012_drop_page_revisions_source_format.sql) na base existente com a API que já dispensa `page_revisions.source_format`. A migration remove apenas a coluna, inclusive quando há revisões marcadas como wiki. O texto e o HTML histórico permanecem armazenados. O schema de instalações novas já vem sem a coluna.
 
-O relatório inclui `revisions_converted`. Reexecutar com o mesmo slug converte
-revisões pendentes mesmo se o artigo já estiver em Markdown. O comando por
-página mantém a coluna de formato das revisões até a conclusão da migração
-global. O rollback do artigo restaura sua fonte e não altera as revisões.
+### Remover as regras de marcação wiki
 
-Na base que já recebeu a migration 008, faça backup e execute a rotina com os
-editores e processos que gravam revisões pausados. Implante a API desta versão
-antes de voltar a permitir gravações.
+Em bases existentes, faça backup e aplique [a migration 013](../migrations/013_drop_wiki_markup_rules.sql) após publicar a API sem o renderizador wiki. A migration remove `wiki_markup_rules`. Instalações novas já usam o schema sem essa tabela. A migration histórica 009 se aplica somente a versões antigas que ainda usavam a tabela.
 
-```sh
-php bin/migrate-revisions-markdown.php > revisoes-simulacao.ndjson
-php bin/migrate-revisions-markdown.php --apply > revisoes-conversao.ndjson
-```
+### Remover a tabela de backup da conversão Markdown
 
-A aplicação converte em lotes e remove `page_revisions.source_format` ao final.
-Os IDs, datas, autores, vínculos e o HTML histórico são preservados. O estado
-`legacy_block` indica uma revisão armazenada como bloco de código Markdown, com
-o wiki original intacto para que a restauração continue disponível. A mesma
-regra vale para novas revisões de artigos que ainda usam o editor wiki.
+Em bases existentes, exporte a estrutura e os dados de `page_markdown_backups` e guarde a exportação antes de aplicar [a migration 014](../migrations/014_drop_page_markdown_backups.sql). A tabela contém a fonte wiki guardada na conversão. A migration exclui essa tabela da base ativa e preserva as páginas e suas revisões. O schema de instalações novas já dispensa a tabela.
+
+### Remover o identificador legado de imagens
+
+Em bases existentes, faça backup e publique primeiro a API que consulta imagens pelo identificador canônico. Depois de substituir as instâncias anteriores, aplique [a migration 015](../migrations/015_drop_images_legacy_identifier.sql). Endereços que dependiam exclusivamente do valor em `images.legacy_identifier` deixam de resolver na API nova. Instalações novas já dispensam a coluna.
+
+### Ativar a recuperação de senha
+
+Em instalações existentes, aplique [a migration 016](../migrations/016_user_password_resets.sql) antes de publicar a API. A instalação nova já inclui a tabela. Configure SMTP e use `FRONTEND_URL` com o endereço público HTTPS do site para os links de recuperação. Depois da publicação, mantenha uma versão da API que leia hashes `p3$` se precisar reverter outras alterações, pois esse é o formato gravado ao redefinir senhas.

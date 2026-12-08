@@ -23,8 +23,8 @@ final class NormalizedImages
             return null;
         }
         return $this->db->one('SELECT i.*, f.storage_key FROM images i LEFT JOIN files f ON f.id = i.file_id
-            WHERE i.identifier = ? OR i.legacy_identifier = ? ORDER BY i.identifier = ? DESC LIMIT 1' . ($lock ? ' FOR UPDATE' : ''),
-            [$identifier, 'imagem@' . Database::id(preg_replace('/^imagem@/iu', '', $name)), $identifier]);
+            WHERE i.identifier = ?' . ($lock ? ' FOR UPDATE' : ''),
+            [$identifier]);
     }
 
     public function ensureReference(string $name): int|string|null
@@ -114,8 +114,9 @@ final class NormalizedImages
             if (!$image) {
                 $this->db->run('INSERT INTO images (identifier, slug, title, meta, file_id, access_level_id, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, NOW())',
                     [$identifier, $slug, str_replace(['-', '_'], ' ', $slug), $meta, $file, $level, $user['ID'], $user['ID']]);
-                $this->recordRevision($pdo->lastInsertId(), $file, $level, $user['ID']);
-                $this->rebuildWaitingPages($identifier);
+                $imageId = $pdo->lastInsertId();
+                $this->recordRevision($imageId, $file, $level, $user['ID']);
+                $this->rebuildLinkedPages($imageId);
             } elseif ((string) $image['file_id'] !== (string) $file) {
                 $this->replace($image, $file, $meta, (int) $user['ID']);
             }
@@ -208,36 +209,6 @@ final class NormalizedImages
         ], $url, '/i/' . rawurlencode($slug));
     }
 
-    /** Rebuilds articles that already stored this image template before its upload. */
-    private function rebuildWaitingPages(string $identifier): void
-    {
-        if ($this->pages === null) {
-            throw new \LogicException('O reprocessador de páginas é obrigatório para criar imagens.');
-        }
-        require_once __DIR__ . '/wiki-presentation.php';
-        $templates = $this->db->rows("SELECT p.id, p.slug, t.template_source, t.template_key
-            FROM page_markup_index t JOIN pages p ON p.id = t.page_id
-            WHERE t.template_key LIKE 'imagem:%' AND p.kind <> 'image'
-            AND p.kind <> 'system' ORDER BY p.id, t.position");
-        $waiting = [];
-        foreach ($templates as $template) {
-            if (isset($waiting[$template['id']])) continue;
-            $body = preg_match('~^\{\{Imagem:(.*?)\}\}$~isD', $template['template_source'] ?? '', $match)
-                ? $match[1] : substr($template['template_key'], strlen('imagem:'));
-            $options = \MDAWiki\Wiki\image_template_options($body);
-            $name = preg_replace('/!tmpl$/', '', \MDAWiki\Wiki\str_to_url($options['url'] ?? '', false));
-            try {
-                [, $target] = PageSlugs::fromTitle($name, '');
-            } catch (\RuntimeException) {
-                continue;
-            }
-            if ($target === $identifier) $waiting[$template['id']] = $template['slug'];
-        }
-        foreach ($waiting as $slug) {
-            $this->pages->rebuildCache($slug);
-        }
-    }
-
     private function recordRevision(int|string $image, int|string $file, int $level, int|string|null $author, ?string $date = null): void
     {
         $this->db->run('INSERT INTO image_revisions (image_id, file_id, created_at, access_level_id, created_by)
@@ -256,13 +227,18 @@ final class NormalizedImages
         $this->db->run('UPDATE images SET file_id = ?, meta = ?, updated_by = ?, updated_at = NOW() WHERE id = ?',
             [$file, $meta, $author, $image['id']]);
         if ($file !== null) $this->recordRevision($image['id'], $file, $level, $author);
+        $this->rebuildLinkedPages($image['id']);
+    }
+
+    private function rebuildLinkedPages(int|string $imageId): void
+    {
         if ($this->pages === null) {
-            throw new \LogicException('O reprocessador de páginas é obrigatório para substituir imagens.');
+            throw new \LogicException('O reprocessador de páginas é obrigatório para atualizar imagens.');
         }
         $linked = $this->db->rows("SELECT p.slug FROM pages p
             WHERE p.kind <> 'system' AND p.kind <> 'image'
             AND EXISTS (SELECT 1 FROM page_images m WHERE m.page_id = p.id AND m.image_id = ?)
-            ORDER BY p.id", [$image['id']]);
+            ORDER BY p.id", [$imageId]);
         foreach ($linked as $page) {
             $this->pages->rebuildCache($page['slug']);
         }

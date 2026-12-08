@@ -13,9 +13,7 @@ final class SystemErrorLog
     public static function fromConfig(array $config): self
     {
         // Independent connection so failed account operations cannot roll back the log.
-        return new self(static fn (): Database => new Database(
-            LegacyPageRepository::connect($config['db'], $config['public_max_level'])->connection()
-        ));
+        return new self(static fn (): Database => Database::connect($config['db']));
     }
 
     public function record(string $component, string $operation, string $code, string $message, array $context = []): void

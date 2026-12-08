@@ -16,8 +16,25 @@ $db->exec('USE normalized_test');
 $schema = file_get_contents(__DIR__ . '/../migrations/001_database.sql');
 $db->exec($schema);
 
+$rulesTable = "SELECT TABLE_NAME FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wiki_markup_rules'";
+check($db->query($rulesTable)->fetchColumn() === false,
+    'Instalações novas não devem criar a tabela de regras wiki.');
+$db->exec("CREATE TABLE wiki_markup_rules (rule_key VARCHAR(50) PRIMARY KEY) ENGINE=InnoDB");
+$db->exec("INSERT INTO wiki_markup_rules (rule_key) VALUES ('TAMANHO')");
+$dropWikiRules = file_get_contents(__DIR__ . '/../migrations/013_drop_wiki_markup_rules.sql');
+$db->exec($dropWikiRules);
+$db->exec($dropWikiRules);
+check($db->query($rulesTable)->fetchColumn() === false,
+    'A migration deve remover a tabela antiga e permitir reexecução.');
+
+check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false,
+    'O schema novo deve funcionar sem a coluna de formato.');
+$markdownBackupsTable = "SELECT TABLE_NAME FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'page_markdown_backups'";
+check($db->query($markdownBackupsTable)->fetchColumn() === false,
+    'Instalações novas não devem criar a tabela de backup da conversão.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/008_page_source_format.sql'));
-$db->exec('ALTER TABLE page_revisions DROP COLUMN source_format');
 
 $a = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 $gif = base64_decode(explode(',', $a, 2)[1], true);
@@ -35,12 +52,46 @@ $db->prepare("INSERT INTO users (id, email, name, password_hash, is_active, publ
     VALUES (100, 'migrated@example.test', 'Editor', ?, 1, ?, ?)")->execute([md5('legacy-password'), $publicId, $avatar]);
 $db->prepare("INSERT INTO files (id, sha256, storage_key, mime_type, size_bytes) VALUES (1, ?, ?, 'image/gif', ?)")
     ->execute([$hash, $key, strlen($gif)]);
+check($db->query("SHOW COLUMNS FROM images LIKE 'legacy_identifier'")->fetchColumn() === false,
+    'Instalações novas não devem criar a coluna antiga de imagens.');
+$db->exec('ALTER TABLE images ADD COLUMN legacy_identifier VARCHAR(250)
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_bin UNIQUE');
 $db->exec("INSERT INTO images (identifier, slug, title, meta, file_id, legacy_identifier, access_level_id, created_by, created_at)
-    VALUES ('sample', 'Sample', 'Imagem', '{\"width\":1}', 1, 'imagem@sample', 1, 100, '2020-01-01')");
+    VALUES ('sample', 'Sample', 'Imagem', '{\"width\":1}', 1, 'imagem@nome_antigo', 1, 100, '2020-01-01')");
 $db->exec("INSERT INTO image_revisions (image_id, file_id, created_by, created_at)
     VALUES (1, 1, 100, '2020-01-01'), (1, 1, 100, '2020-01-02'), (1, 1, 100, '2020-01-03'), (1, 1, 100, '2020-01-04')");
+$imageSnapshot = 'SELECT id, identifier, slug, file_id, meta FROM images ORDER BY id';
+$beforeDropImageIdentifier = $db->query($imageSnapshot)->fetchAll(PDO::FETCH_ASSOC);
+$dropImageIdentifier = file_get_contents(__DIR__ . '/../migrations/015_drop_images_legacy_identifier.sql');
+$db->exec($dropImageIdentifier);
+$db->exec($dropImageIdentifier);
+check($db->query("SHOW COLUMNS FROM images LIKE 'legacy_identifier'")->fetchColumn() === false
+    && $db->query($imageSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDropImageIdentifier,
+    'A migration deve preservar a imagem, remover a coluna antiga e permitir reexecução.');
 $db->exec("INSERT INTO pages (id, legacy_identifier, identifier, slug, title, source, rendered_html, is_searchable, kind)
     VALUES (1, 'article', 'especialidade-teste', 'EspéciAlidade-Teste', 'EspéciAlidade Teste', 'Editado', '<p>Editado</p>', 1, 'article')");
+$db->exec("INSERT INTO page_revisions (page_id, revision_number, slug, source, source_format, rendered_html, created_by, created_at)
+    VALUES (1, 1, 'EspéciAlidade-Teste', '{{Imagem:Sample}}', 'wiki', '<p>Histórico</p>', 100, '2026-12-01'),
+           (1, 2, 'EspéciAlidade-Teste', '**Markdown**', 'markdown', '<p><strong>Markdown</strong></p>', 100, '2026-12-02')");
+$revisionSnapshot = 'SELECT id, page_id, revision_number, source, rendered_html, created_by, created_at
+    FROM page_revisions ORDER BY id';
+$beforeDrop = $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC);
+$dropRevisionFormat = file_get_contents(__DIR__ . '/../migrations/012_drop_page_revisions_source_format.sql');
+$db->exec($dropRevisionFormat);
+$db->exec($dropRevisionFormat);
+check($db->query("SHOW COLUMNS FROM page_revisions LIKE 'source_format'")->fetchColumn() === false
+    && $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDrop,
+    'A migration deve remover apenas o formato, preservando o histórico wiki e Markdown, e permitir reexecução.');
+$db->prepare('INSERT INTO page_markdown_backups (page_id, wiki_source, markdown_hash) VALUES (1, ?, ?)')
+    ->execute(['{{Imagem:Sample}}', hash('sha256', 'Editado')]);
+$dropMarkdownBackups = file_get_contents(__DIR__ . '/../migrations/014_drop_page_markdown_backups.sql');
+$db->exec($dropMarkdownBackups);
+$db->exec($dropMarkdownBackups);
+check($db->query($markdownBackupsTable)->fetchColumn() === false
+    && $db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && $db->query($revisionSnapshot)->fetchAll(PDO::FETCH_ASSOC) === $beforeDrop,
+    'A migration deve remover o backup da conversão, preservar a página e suas revisões e permitir reexecução.');
+$db->exec('DELETE FROM page_revisions WHERE page_id = 1');
 $importedPage = ['id' => 1];
 $db->exec($schema);
 check($db->query('SELECT role FROM users WHERE id = 100')->fetchColumn() === 'user',
@@ -52,6 +103,30 @@ $db->exec('INSERT INTO page_media (page_id, image_id, position, is_template) VAL
 $db->exec(file_get_contents(__DIR__ . '/../migrations/005_rename_page_media_to_page_images.sql'));
 check((int) $db->query('SELECT position FROM page_images WHERE page_id = 1 AND image_id = 1 AND is_template = 1')->fetchColumn() === 7,
     'Renomear a tabela deve preservar os vínculos, suas posições e a marcação de template.');
+check($db->query("SHOW TABLES WHERE Tables_in_normalized_test = 'page_markup_index'")->fetchColumn() === false,
+    'Uma instalação nova não deve criar o índice legado.');
+$db->exec("CREATE TABLE page_markup_index (
+    page_id BIGINT UNSIGNED NOT NULL,
+    template_key VARCHAR(250),
+    FOREIGN KEY (page_id) REFERENCES pages (id)
+) ENGINE=InnoDB");
+$db->exec("INSERT INTO page_markup_index (page_id, template_key) VALUES (1, 'imagem:sample')");
+$dropMarkupIndex = file_get_contents(__DIR__ . '/../migrations/010_drop_page_markup_index.sql');
+$db->exec($dropMarkupIndex);
+$db->exec($dropMarkupIndex);
+check($db->query("SHOW TABLES WHERE Tables_in_normalized_test = 'page_markup_index'")->fetchColumn() === false,
+    'A migration deve remover a tabela antiga e permitir reexecução.');
+check($db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && (int) $db->query('SELECT COUNT(*) FROM page_images WHERE page_id = 1 AND image_id = 1')->fetchColumn() === 1,
+    'Remover o índice legado deve preservar a página e o vínculo de imagem.');
+$db->exec("UPDATE pages SET source_format = 'markdown' WHERE id = 1");
+$dropSourceFormat = file_get_contents(__DIR__ . '/../migrations/011_drop_pages_source_format.sql');
+$db->exec($dropSourceFormat);
+$db->exec($dropSourceFormat);
+check($db->query("SHOW COLUMNS FROM pages LIKE 'source_format'")->fetchColumn() === false
+    && $db->query('SELECT source FROM pages WHERE id = 1')->fetchColumn() === 'Editado'
+    && (int) $db->query('SELECT COUNT(*) FROM page_images WHERE page_id = 1 AND image_id = 1')->fetchColumn() === 1,
+    'A migration deve preservar o conteúdo e os vínculos e permitir reexecução.');
 $db->exec('DELETE FROM page_images WHERE page_id = 1 AND image_id = 1');
 require dirname(__DIR__) . '/config/bootstrap.php';
 $normalized = new MDAWiki\NormalizedPageRepository(new MDAWiki\Database($db), 1, 'https://api.example.test/media');
@@ -68,10 +143,10 @@ $db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id) V
 foreach ([
     'paginas' => ['Categoria-Catalogo', 'EspéciAlidade-Teste'],
     'categorias' => ['Categoria-Catalogo'],
-    'paginas_sem_categoria' => ['Categoria-Catalogo'],
+    'paginas_sem_categoria' => [],
     'imagens' => ['Sample', 'Faltando'],
     'imagens_inexistentes' => ['Faltando'],
-    'links_inexistentes' => ['nao-criada'],
+    'links_inexistentes' => ['Não-criada'],
     'videos' => ['EspéciAlidade-Teste'],
 ] as $type => $expected) {
     $result = $normalized->catalog(['type' => $type]);
@@ -80,6 +155,28 @@ foreach ([
     sort($actual);
     check($actual === $expected, 'Resultados inesperados no catálogo ' . $type);
 }
+$db->exec('SAVEPOINT uncategorized_catalog');
+$db->exec("UPDATE pages SET source = 'Texto de categoria' WHERE id = 201");
+$db->exec("INSERT INTO pages (id, identifier, slug, title, is_searchable, kind, source) VALUES
+    (204, 'artigo-sem-categoria', 'Artigo-Sem-Categoria', 'Artigo sem categoria', 1, 'article', 'Texto'),
+    (205, 'atalho-sem-categoria', 'Atalho-Sem-Categoria', 'Atalho sem categoria', 1, 'article', 'Texto de redirecionamento'),
+    (206, 'vazia-sem-categoria', 'Vazia-Sem-Categoria', 'Vazia sem categoria', 1, 'article', CONCAT(CHAR(9), CHAR(10), ' '))");
+$db->exec('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (205, 204, 1)');
+$publicUncategorized = $normalized->catalog(['type' => 'paginas_sem_categoria']);
+$adminUncategorized = (new MDAWiki\AdminPages(new MDAWiki\Database($db)))->list(['uncategorized' => '1']);
+check(array_column($publicUncategorized['items'], 'slug') === ['Artigo-Sem-Categoria']
+    && array_column($adminUncategorized['items'], 'slug') === ['Artigo-Sem-Categoria'],
+    'As listas devem excluir categorias, artigos categorizados, redirecionamentos e fontes vazias.');
+$db->exec('ROLLBACK TO SAVEPOINT uncategorized_catalog');
+$db->exec("INSERT INTO page_links (page_id, target_page_id, position) VALUES (1, 202, 1)");
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text)
+    VALUES (202, '/nao-criada', 1, 'Não criada'), (1, '/oculta-catalogo', 2, 'Oculta')");
+$missingPage = $normalized->missingPage('Não-criada');
+check($missingPage['title'] === 'Não criada' && array_column($missingPage['mentions'], 'slug') === ['EspéciAlidade-Teste'],
+    'Página sem registro deve usar o título do slug e receber apenas menções públicas.');
+$missingPage = $normalized->missingPage('Oculta-Catalogo');
+check($missingPage['title'] === 'Oculta catálogo' && array_column($missingPage['mentions'], 'slug') === ['EspéciAlidade-Teste'],
+    'Página indisponível deve usar o título cadastrado e reunir menções sem duplicar artigos.');
 check($normalized->catalog(['type' => 'paginas', 'limit' => 1])['next_offset'] === 1, 'Paginar o catálogo público.');
 $publicImages = array_column($normalized->catalog(['type' => 'imagens'])['items'], null, 'slug');
 check($publicImages['Sample']['image'] === 'https://api.example.test/media/' . $key
@@ -101,15 +198,15 @@ check($firstSearchPage['items'][0]['image'] === 'https://api.example.test/media/
 $db->rollBack();
 check($normalized->find('article') === null, 'Resolver páginas apenas pelo identificador atual.');
 $preview = new MDAWiki\Application(static fn () => $normalized, [
-    'normalized_read_only' => true, 'origins' => [], 'frontend_url' => 'https://example.test',
-    'media_url' => 'https://api.example.test/media',
+    'origins' => [], 'frontend_url' => 'https://example.test',
+    'media_public_url' => 'https://api.example.test/media',
 ]);
 $export = $preview->handle('GET', '/v1/pages', ['limit' => 1]);
-check($export->status === 200 && $export->body['data'][0]['read_only'] === true, 'Exportação da base migrada falhou.');
+check($export->status === 200 && $export->body['data'][0]['read_only'] === false, 'Exportação da base migrada falhou.');
 check($export->body['next_cursor'] === null, 'Imagem não deve entrar na exportação de páginas.');
 $article = $preview->handle('GET', '/v1/pages/ESPECIALIDADE_Teste', []);
 check($article->status === 200 && $article->body['data']['slug'] === 'EspéciAlidade-Teste', 'Slug canônico da base migrada incorreto.');
-check($preview->handle('PUT', '/v1/pages/Especialidade-Teste', [])->status === 501, 'Prévia aceitou uma edição.');
+check($preview->handle('PUT', '/v1/pages/Especialidade-Teste', [])->status === 405, 'Prévia aceitou uma edição.');
 
 $db->exec("UPDATE pages SET is_searchable = 0 WHERE id = 1");
 check($preview->handle('GET', '/v1/pages/Especialidade-Teste', [])->status === 404, 'Prévia expôs artigo fora da busca.');
@@ -121,8 +218,7 @@ check($home->status === 200 && count($home->body['data']['recent']) === 0, 'Iní
 
 
 $authConfig = [
-    'normalized_editor' => true,
-    'normalized_read_only' => true, 'origins' => ['http://localhost:5173'],
+    'origins' => ['http://localhost:5173'],
     'frontend_url' => 'https://example.test', 'media_public_url' => 'https://api.example.test/media',
     'storage_dir' => $root, 'media_root' => $root, 'app_key' => str_repeat('a', 32), 'public_max_level' => 1,
 ];
@@ -143,12 +239,43 @@ $publicUser = $auth->handle('GET', '/v1/public-users/' . $publicId, [], $origin)
 check($publicUser->status === 200 && str_contains($publicUser->body['data']['photo'], '/media/users/')
     && array_keys($publicUser->body['data']) === ['name', 'display_name', 'birth_date', 'city', 'state_code', 'club',
         'association', 'club_type', 'biography', 'photo', 'edited_pages', 'next_edits_offset'], 'Perfil público expôs campos privados ou perdeu o avatar.');
+$db->exec(file_get_contents(__DIR__ . '/../migrations/017_plus.sql'));
+$db->exec("INSERT INTO plus_orders (id, user_id, plan_id, duration_months,
+    amount_cents, currency, status, source, created_at, approved_at)
+SELECT grants.id, 100, plans.id, plans.duration_months,
+    0, plans.currency, 'approved', 'manual', grants.approved_at, grants.approved_at
+FROM plus_plans plans
+CROSS JOIN (
+    SELECT 1 AS id, '2026-12-01 00:00:00' AS approved_at UNION ALL
+    SELECT 2, '2026-12-02 00:00:00' UNION ALL
+    SELECT 3, '2026-12-03 00:00:00' UNION ALL
+    SELECT 4, '2026-12-04 00:00:00'
+) grants
+WHERE plans.code = IF(grants.id = 2, 'plus-12m', 'plus-3m');
+INSERT INTO plus_periods VALUES
+    (1, 100, '2026-12-01 00:00:00', '2027-03-01 00:00:00', NULL),
+    (2, 100, '2027-03-01 00:00:00', '2028-03-01 00:00:00', NULL),
+    (3, 100, '2028-03-01 00:00:00', '2028-06-01 00:00:00', '2026-12-05 00:00:00'),
+    (4, 100, '2028-06-01 00:00:00', '2028-09-01 00:00:00', NULL);");
+$plus = new MDAWiki\Plus(new MDAWiki\Database($db));
+$plusActive = $plus->status(100, new DateTimeImmutable('2027-03-01T00:00:00Z'));
+check($plusActive['active'] && $plusActive['expires_at'] === '2028-03-01T00:00:00+00:00',
+    'Plus deve manter a cobertura na fronteira da renovação e excluir períodos revogados.');
+$plusExpired = $plus->status(100, new DateTimeImmutable('2028-03-01T00:00:00Z'));
+check(!$plusExpired['active'] && $plusExpired['refresh_after_seconds'] === 92 * 86400,
+    'Plus deve expirar no final da cobertura e informar a próxima ativação.');
+check(!$plus->status(101, new DateTimeImmutable('2027-03-01T00:00:00Z'))['active'],
+    'Conta sem contratação recebeu Plus.');
 $initial = $auth->handle('GET', '/v1/auth/session', [], $origin);
 $credentials = ['email' => 'migrated@example.test', 'password' => 'legacy-password'];
 check($auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, 'wrong')->status === 403, 'Login ignorou CSRF.');
 $login = $auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, $initial->body['data']['csrf_token']);
 check($login->status === 200 && (int) $login->body['data']['user']['ID'] === 100, 'Login do usuário migrado falhou.');
 check($login->body['data']['user']['photo'] === $publicUser->body['data']['photo'], 'Avatar migrado não apareceu na sessão.');
+check($auth->handle('GET', '/v1/images/imagem@Sample', [], $origin)->status === 200,
+    'O prefixo antigo ainda deve funcionar com o identificador canônico.');
+check($auth->handle('GET', '/v1/images/Nome_Antigo', [], $origin)->status === 404,
+    'Um nome que existia apenas na coluna removida deve retornar 404.');
 check($auth->handle('GET', '/v1/images/Sample', [], $origin)->status === 200, 'Imagem migrada indisponível.');
 $db->exec("UPDATE pages SET is_searchable = 1 WHERE id = 1");
 $slug = '/v1/pages/Especialidade_Teste';
@@ -177,7 +304,8 @@ $imageId = $db->query('SELECT id FROM images')->fetchColumn();
 $articleId = $importedPage['id'];
 $change = [
     'title' => 'EspéciAlidade Teste',
-    'source' => "{{Categorias:Imagem, IMAGEM}}{{Categorias:Estudos da Natureza, abc, ÁBC}}\n{{Imagem:Sample}}\n{{Video:https://example.test/video|Legenda}}\n==Seção==\n[[Imagem#Detalhes|Ver imagem]] [[https://example.test/|Site]]",
+    'source' => "![Sample](/i/Sample)\n\n::video[https://youtu.be/BS91_v7CYp0]\n\n## Seção\n\n[Ver imagem](/Imagem#Detalhes) [Site](https://example.org/)",
+    'categories' => ['Imagem', 'IMAGEM', 'Estudos da Natureza', 'abc', 'ÁBC'],
     'base_version' => $history->body['data']['base_version'],
 ];
 $saved = $auth->handle('PUT', $slug, [], $origin, $change, $csrf);
@@ -198,11 +326,10 @@ foreach (['page_images' => 'image_id', 'page_links' => 'target_page_id'] as $tab
     check($db->query("SELECT $column FROM $table WHERE page_id = $articleId")->fetchAll(PDO::FETCH_COLUMN) === [$table === 'page_images' ? $imageId : $targetId],
         "Vínculo por ID incorreto em $table.");
 }
-foreach (['page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() > 0,
         "Salvamento não preencheu $table.");
 }
-$db->exec("DELETE FROM page_categories WHERE page_id = $articleId");
 $db->exec("UPDATE pages SET rendered_html = 'desatualizado' WHERE id = $articleId");
 $db->exec("INSERT INTO page_rebuild_queue (page_id) VALUES ($articleId)");
 $queue = $auth->handle('GET', '/v1/catalog', ['type' => 'atualizar'], $origin);
@@ -213,7 +340,7 @@ $beforeRebuild = count($subjects);
 $rebuilt = $auth->handle('POST', $slug . '/rebuild', [], $origin, [], $csrf);
 check($rebuilt->status === 200 && $rebuilt->body['data'] === $saved->body['data'], 'Atualizar alterou a revisão ou versão de edição.');
 check((int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $articleId")->fetchColumn() === 2, 'Atualizar criou histórico.');
-check($db->query("SELECT category_id FROM page_categories WHERE page_id = $articleId ORDER BY position")->fetchAll(PDO::FETCH_COLUMN) === $expectedCategories, 'Atualizar não refez categorias.');
+check($db->query("SELECT category_id FROM page_categories WHERE page_id = $articleId ORDER BY position")->fetchAll(PDO::FETCH_COLUMN) === $expectedCategories, 'Atualizar deve preservar as categorias estruturadas.');
 check($db->query("SELECT rendered_html FROM pages WHERE id = $articleId")->fetchColumn() !== 'desatualizado', 'Atualizar não refez HTML.');
 check((int) $db->query("SELECT COUNT(*) FROM page_rebuild_queue WHERE page_id = $articleId")->fetchColumn() === 0, 'Reprocessamento não removeu a pendência.');
 check($db->query("SELECT page_id FROM page_rebuild_queue")->fetchAll(PDO::FETCH_COLUMN) === [$targetId],
@@ -306,7 +433,7 @@ $change['source'] = 'Sem vínculos';
 $change['categories'] = [];
 $change['base_version'] = $rebuilt->body['data']['base_version'];
 check($auth->handle('PUT', $slug, [], $origin, $change, $csrf)->status === 200, 'Remoção dos vínculos falhou.');
-foreach (['page_categories', 'page_images', 'page_links', 'page_markup_index', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
+foreach (['page_categories', 'page_images', 'page_links', 'page_headings', 'page_external_links', 'page_videos'] as $table) {
     check((int) $db->query("SELECT COUNT(*) FROM $table WHERE page_id = $articleId")->fetchColumn() === 0, "Vínculos antigos em $table.");
 }
 $accountService = new MDAWiki\Accounts(new MDAWiki\Database($db), $session, $authConfig,
@@ -345,10 +472,24 @@ check($draft->status === 200 && $draft->body['data']['exists'] === false
     && $draft->body['data']['format'] === 'markdown', 'Editor novo deve abrir vazio em Markdown.');
 check($auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => '**Prévia de artigo**', 'format' => 'markdown'], $csrf)->status === 200
     && $auth->handle('GET', $createSlug, [], $origin)->status === 404, 'Prévia não deve criar artigo.');
-$create = ['title' => 'Novo artigo', 'source' => '**Primeiro conteúdo**', 'format' => 'markdown', 'base_version' => $draft->body['data']['base_version']];
+$wikiDraft = ['title' => 'Novo artigo', 'source' => '#Wiki', 'format' => 'wiki', 'base_version' => ''];
+check($auth->handle('POST', $createSlug . '/preview', [], $origin, $wikiDraft, $csrf)->status === 409
+    && $auth->handle('PUT', $createSlug, [], $origin, $wikiDraft, $csrf)->status === 409,
+    'O editor deve rejeitar o formato wiki explícito.');
+$draftSource = "**Primeiro conteúdo**\n\n[[União Central Brasileira]] e [[especialidade teste|Especialidade]]."
+    . "\n\nExemplo: `[[literal]]`.\n\n```md\n[[código]]\n```";
+$expectedSource = str_replace(['[[União Central Brasileira]]', '[[especialidade teste|Especialidade]]'],
+    ['[União Central Brasileira](/União-Central-Brasileira)', '[Especialidade](/EspéciAlidade-Teste)'], $draftSource);
+$previewLinks = $auth->handle('POST', $createSlug . '/preview', [], $origin, ['source' => $draftSource, 'format' => 'markdown'], $csrf);
+check($previewLinks->status === 200 && str_contains($previewLinks->body['data']['html'], '>Especialidade</a>'),
+    'A prévia em Markdown deve converter o link legado.');
+$create = ['title' => 'Novo artigo', 'source' => $draftSource, 'format' => 'markdown', 'base_version' => $draft->body['data']['base_version']];
 $created = $auth->handle('PUT', $createSlug, [], $origin, $create, $csrf);
 check($created->status === 200 && $created->body['data']['slug'] === 'Novo-artigo'
     && $created->body['data']['revision'] === 1, 'Criação deve retornar URL canônica e primeira revisão.');
+check($auth->handle('GET', $createSlug . '/editor', [], $origin)->body['data']['source'] === $expectedSource
+    && $db->query("SELECT source FROM page_revisions WHERE slug = 'Novo-artigo' AND revision_number = 1")->fetchColumn() === $expectedSource,
+    'Artigo e revisão devem guardar links Markdown, preservando os exemplos em código.');
 check($auth->handle('PUT', $createSlug, [], $origin, $create, $csrf)->status === 409, 'Segundo rascunho não deve sobrescrever a página.');
 $createdPage = $auth->handle('GET', $createSlug, [], $origin);
 check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], '<strong>Primeiro conteúdo</strong>'), 'Artigo salvo deve aparecer na leitura.');
@@ -360,8 +501,8 @@ $newData = 'data:image/gif;base64,' . base64_encode($gif . 'replacement');
 $firstImage = $auth->handle('PUT', $imageRoute, [], $origin, ['data' => $originalData, 'base_version' => ''], $csrf);
 check($firstImage->status === 200, 'Imagem inicial do teste não foi criada.');
 $firstImage = $firstImage->body['data'];
-$linkedArticles = ['Imagem-Vinculada-Wiki' => '{{Imagem:RefreshImage}}',
-    'Imagem-Vinculada-Html' => '<img src="' . $firstImage['url'] . '">'];
+$linkedArticles = ['Imagem-Vinculada-Markdown' => '![Imagem](/i/RefreshImage)',
+    'Imagem-Vinculada-Galeria' => ":::galeria\n![Imagem](/i/RefreshImage)\n:::"];
 foreach ($linkedArticles as $name => $source) {
     $createdArticle = $auth->handle('PUT', '/v1/pages/' . $name, [], $origin,
         ['title' => $name, 'source' => $source, 'base_version' => ''], $csrf);
@@ -409,7 +550,7 @@ foreach ($linkedArticles as $name => $source) {
 $missingName = 'Imagem-Nunca-Cadastrada';
 $missingArticle = '/v1/pages/Teste-Imagem-Ausente';
 $createdMissing = $auth->handle('PUT', $missingArticle, [], $origin,
-    ['title' => 'Teste Imagem Ausente', 'source' => '{{Imagem:' . $missingName . '}}', 'base_version' => ''], $csrf);
+    ['title' => 'Teste Imagem Ausente', 'source' => '![Imagem](/i/' . $missingName . ')', 'format' => 'markdown', 'base_version' => ''], $csrf);
 check($createdMissing->status === 200, 'O artigo com imagem inexistente deve salvar normalmente.');
 $pendingImage = $auth->handle('GET', '/v1/images/' . $missingName, [], $origin);
 check($pendingImage->status === 200 && $pendingImage->body['data']['url'] === null
@@ -427,6 +568,18 @@ $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], '/assets/img_nao_encontrada.svg') && !str_contains($article['html'], 'img_nao_encontrada.png'),
     'O artigo processado anteriormente deve trocar o marcador antigo na leitura.');
 
+$includeSlug = 'Teste-Inclusao-Imagem-Ausente';
+foreach ([
+    $includeSlug => ['source' => '::incluir[/Teste-Imagem-Ausente]'],
+    $missingName => ['source' => 'Biografia de teste', 'templates' => [['template' => 'person', 'meta' => []]]],
+] as $name => $payload) {
+    $created = $auth->handle('PUT', '/v1/pages/' . $name, [], $origin,
+        $payload + ['title' => $name, 'format' => 'markdown', 'base_version' => ''], $csrf);
+    check($created->status === 200, 'Não foi possível criar a página de teste: ' . $name);
+    $stored = $db->query("SELECT rendered_html FROM pages WHERE slug = '$name'")->fetchColumn();
+    check(str_contains($stored, 'img_nao_encontrada.svg'), 'A página deve exibir o marcador antes do upload: ' . $name);
+}
+
 $newImage = $auth->handle('PUT', '/v1/images/' . $missingName, [], $origin,
     ['data' => $originalData, 'base_version' => ''], $csrf);
 check($newImage->status === 200, 'A imagem criada depois do artigo deve ser salva.');
@@ -435,12 +588,17 @@ check(in_array('Teste-Imagem-Ausente', array_column($newImage->body['data']['pag
 $article = $auth->handle('GET', $missingArticle, [], $origin)->body['data'];
 check(str_contains($article['html'], $newImage->body['data']['url']) && !str_contains($article['html'], 'img_nao_encontrada'),
     'O HTML armazenado deve trocar o marcador pela imagem nova.');
+foreach (['Teste-Imagem-Ausente', $includeSlug, $missingName] as $name) {
+    $stored = $db->query("SELECT rendered_html FROM pages WHERE slug = '$name'")->fetchColumn();
+    check(str_contains($stored, $newImage->body['data']['url']) && !str_contains($stored, 'img_nao_encontrada'),
+        'O upload deve atualizar o HTML armazenado da página: ' . $name);
+}
 $history = $auth->handle('GET', $missingArticle . '/history', [], $origin);
 check(count($history->body['data']['revisions']) === 1, 'Vincular a imagem nova não deve gerar uma revisão do artigo.');
 
 $csrf = $auth->handle('GET', '/v1/auth/session', [], $origin)->body['data']['csrf_token'];
 $registration = ['name' => 'Conta Nova', 'email' => 'new-normalized@example.test',
-    'password' => 'abc123', 'password_confirmation' => 'abc123'];
+    'password' => 'Abc1!2', 'password_confirmation' => 'Abc1!2'];
 $lastUserId = (int) $db->query('SELECT MAX(id) FROM users')->fetchColumn();
 $register = $auth->handle('POST', '/v1/auth/register', [], $origin, $registration, $csrf);
 check($register->status === 200, 'Cadastro na base migrada falhou: ' . json_encode($register->body));
@@ -517,6 +675,9 @@ check((int) $db->query("SELECT COUNT(*) FROM page_links l JOIN pages p ON p.id =
     'Os vínculos pendentes devem migrar para page_links.');
 
 $adminRoute = '/v1/admin/pages';
+$missingPagesRoute = '/v1/admin/non-existent-pages';
+check($auth->handle('GET', $missingPagesRoute, [], $origin)->status === 403,
+    'O catálogo administrativo de páginas inexistentes exige acesso de administrador.');
 $destinationId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'destino-ausente'")->fetchColumn();
 check($auth->handle('GET', $adminRoute, [], $origin)->status === 403, 'Admin pages must reject non-admin accounts.');
 $db->prepare("UPDATE users SET role = 'admin' WHERE id = ?")->execute([$secondLogin->body['data']['user']['ID']]);
@@ -534,6 +695,24 @@ check((int) $db->query("SELECT COUNT(*) FROM pages WHERE id = $destinationId")->
     'Hard deletion must remove the page and its revisions.');
 check((int) $db->query("SELECT COUNT(*) FROM page_missing_links WHERE href = '/destino-ausente'")->fetchColumn() === 2,
     'Links from surviving pages must retain their missing destination.');
+$db->exec("INSERT INTO page_missing_links (page_id, href, position, link_text)
+    SELECT id, '/destino-ausente-secundario', 3, 'Destino ausente secundário'
+    FROM pages WHERE identifier = 'origem-dos-links'");
+foreach (['desc' => [2, 1], 'asc' => [1, 2]] as $order => $counts) {
+    $missingPages = $auth->handle('GET', $missingPagesRoute, ['q' => 'destino-ausente', 'order' => $order], $origin);
+    check($missingPages->status === 200 && $missingPages->body['data']['total'] === 2
+        && array_map('intval', array_column($missingPages->body['data']['items'], 'reference_count')) === $counts,
+        'O catálogo administrativo deve agrupar e ordenar as ocorrências por destino.');
+}
+
+
+foreach (['asc' => ['/destino-ausente-secundario', '/destino-ausente'],
+    'desc' => ['/destino-ausente', '/destino-ausente-secundario']] as $order => $ids) {
+    $missingPages = $auth->handle('GET', $missingPagesRoute,
+        ['q' => 'destino-ausente', 'sort' => 'title', 'order' => $order], $origin);
+    check($missingPages->status === 200 && array_column($missingPages->body['data']['items'], 'id') === $ids,
+        'O catálogo administrativo deve ordenar os destinos pelo nome nos dois sentidos.');
+}
 
 $group = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
     'name' => 'Líder', 'terms' => ['Especialidade', 'especialidáde', 'LD1'],
@@ -619,13 +798,14 @@ check($redirectRestored->status === 200
 $categoryPage = '/v1/pages/Editor-De-Categorias';
 $initial = $auth->handle('PUT', $categoryPage, [], $origin, [
     'title' => 'Editor de categorias',
-    'source' => '{{Categorias:Categoria Histórica}}Texto',
+    'source' => 'Texto',
+    'categories' => ['Categoria Histórica'],
     'base_version' => '',
 ], $csrf);
-check($initial->status === 200, 'Editor antigo deve poder salvar as categorias no texto.');
+check($initial->status === 200, 'O editor em Markdown deve salvar categorias estruturadas.');
 $editor = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
 check($editor['source'] === 'Texto' && array_column($editor['categories'], 'title') === ['Categoria Histórica'],
-    'O editor deve separar categorias e texto legado.');
+    'O editor deve retornar o texto e as categorias estruturadas.');
 check(in_array('Categoria Histórica', array_column($editor['category_options'], 'title'), true),
     'O editor deve sugerir categorias existentes.');
 $categorized = $auth->handle('PUT', $categoryPage, [], $origin, [
@@ -667,42 +847,6 @@ check($byRevision[$categorized->body['data']['revision']]['categories'] === [
 ], 'O histórico deve mostrar as categorias da revisão, mesmo após alterações.');
 check($byRevision[$cleared->body['data']['revision']]['categories'] === [],
     'O histórico deve preservar uma lista de categorias vazia.');
-$db->exec("UPDATE page_revisions r JOIN pages p ON p.id = r.page_id
-    SET r.category_ids = NULL WHERE p.identifier = 'editor-de-categorias' AND r.revision_number = 1");
-$legacyHistory = $auth->handle('GET', $categoryPage . '/history', [], $origin)->body['data']['revisions'];
-$legacyRevision = array_column($legacyHistory, null, 'id')[1];
-check(MDAWiki\MarkdownRevisionSource::legacySource($legacyRevision['source']) === '{{Categorias:Categoria Histórica}}Texto' && $legacyRevision['categories'] === [
-    ['key' => 'categoria-historica', 'title' => 'Categoria Histórica'],
-], 'O histórico deve separar a marcação de categorias nas revisões legadas.');
-
-$migrationPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'editor-de-categorias'")->fetchColumn();
-$db->prepare("UPDATE pages SET source = ?, source_format = 'wiki' WHERE id = ?")
-    ->execute(["Antes\r\n{{Categorias:Atividades do Acervo}}\r\nDepois{{Categoria:}}", $migrationPageId]);
-$revisionMetadata = "SELECT id, revision_number, created_by, created_at FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY id";
-$beforeMetadata = $db->query($revisionMetadata)->fetchAll(PDO::FETCH_ASSOC);
-$db->exec("UPDATE page_revisions SET category_ids = NULL WHERE page_id = $migrationPageId AND revision_number = 3");
-$migrationDb = new MDAWiki\Database($db);
-check(MDAWiki\NormalizedCategoryMigration::run($migrationDb) === 0, 'A migração de categorias deve terminar sem falhas.');
-$migratedEditor = $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'];
-check($migratedEditor['source'] === "Antes\r\n\r\nDepois"
-    && array_column($migratedEditor['categories'], 'title') === ['Categoria Nova', 'Atividades do Acervo'],
-    'A migração deve manter o texto restante e combinar os vínculos atuais e legados.');
-$migratedRows = $db->query("SELECT revision_number, source, category_ids FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY revision_number")->fetchAll(PDO::FETCH_ASSOC);
-$historicalCategoryId = (string) $db->query("SELECT id FROM pages WHERE identifier = 'categoria-historica'")->fetchColumn();
-check($migratedRows[0]['source'] === 'Texto'
-    && json_decode($migratedRows[0]['category_ids'], true) === [$historicalCategoryId],
-    'A migração deve persistir as categorias extraídas da própria revisão antiga.');
-check($migratedRows[2]['category_ids'] === '[]', 'Revisões legadas sem categorias devem receber a lista vazia.');
-check($beforeMetadata === $db->query($revisionMetadata)->fetchAll(PDO::FETCH_ASSOC),
-    'A migração deve preservar os IDs, autores e datas do histórico.');
-check(MDAWiki\NormalizedCategoryMigration::run($migrationDb) === 0, 'A migração deve poder ser repetida.');
-check($migratedRows === $db->query("SELECT revision_number, source, category_ids FROM page_revisions
-    WHERE page_id = $migrationPageId ORDER BY revision_number")->fetchAll(PDO::FETCH_ASSOC)
-    && $migratedEditor === $auth->handle('GET', $categoryPage . '/editor', [], $origin)->body['data'],
-    'Reexecutar a migração deve manter os vínculos e as revisões já convertidos.');
-
 $templatePage = '/v1/pages/Modelo-Estruturado';
 $personTemplate = ['template' => 'person', 'meta' => ['display_name' => 'Pessoa de Teste',
     'birth_date' => '1827-11-26', 'death_date' => '1915-07-16', 'achievements' => ['Feito antigo'],
@@ -717,23 +861,25 @@ check($previewed->status === 200 && str_contains($previewed->body['data']['html'
     && str_contains($previewed->body['data']['html'], '<a class="link_nok text-danger" href="https://example.test/Entidade-ausente/">Entidade</a>')
     && str_contains($previewed->body['data']['html'], '26 de novembro de 1827')
     && str_contains($previewed->body['data']['html'], '16 de julho de 1915')
-    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015')
+    && str_contains($previewed->body['data']['html'], 'Janeiro de 2015 – atual</dd>')
     && str_contains($previewed->body['data']['html'], 'class="link_nok text-danger"')
     && !str_contains($previewed->body['data']['html'], 'Pessoa de Teste')
     && !str_contains($previewed->body['data']['html'], 'Feito antigo')
     && str_contains($previewed->body['data']['html'], '2001 a 2003'), 'A prévia deve renderizar todos os cargos.');
-$db->exec("INSERT INTO images (identifier, slug, title, meta, access_level_id, created_at)
-    VALUES ('foto-previa', 'Foto-Previa', 'Foto Prévia', '{}', 1, '2020-01-01')");
-foreach (['foto-previa' => 'Foto-Previa', 'Henry' => 'Henry'] as $photo => $expectedSlug) {
-    $imagePreview = $auth->handle('POST', $templatePage . '/preview', [], $origin, [
-        'source' => 'Prévia da biografia',
-        'templates' => [['template' => 'person', 'meta' => ['photo' => $photo]]],
-    ], $csrf);
+$db->exec("INSERT INTO images (identifier, slug, title, meta, file_id, access_level_id, created_at)
+    VALUES ('modelo-estruturado', 'Modelo-Estruturado', 'Modelo Estruturado', '{}', 1, 1, '2020-01-01')");
+foreach ([$templatePage => true, '/v1/pages/Pessoa-Sem-Foto' => false] as $address => $hasPhoto) {
+    $payload = [
+        'source' => 'Prévia da biografia', 'format' => 'markdown',
+        'templates' => [['template' => 'person', 'meta' => ['photo' => 'Sample']]],
+    ];
+    $imagePreview = $auth->handle('POST', $address . '/preview', [], $origin, $payload, $csrf);
+    $html = $imagePreview->body['data']['html'] ?? '';
     check($imagePreview->status === 200
-        && str_contains($imagePreview->body['data']['html'], 'href="https://example.test/i/' . $expectedSlug . '"')
-        && !str_contains($imagePreview->body['data']['html'], 'imagem@'),
-        'A prévia deve usar a rota de imagens para ' . $photo . ' (' . $expectedSlug . '): '
-            . json_encode($imagePreview->body, JSON_UNESCAPED_SLASHES));
+        && str_contains($html, $hasPhoto ? '/i/Modelo-Estruturado' : 'img_nao_encontrada.svg')
+        && str_contains($html, 'width:100%;max-width:100%;height:auto')
+        && !str_contains($html, '/i/Sample'),
+        'A prévia deve usar uma foto com o nome da página ou exibir a imagem padrão.');
 }
 $created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
@@ -834,158 +980,14 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     }
 }
 
-$legacy = "Introdução\n{{Especialidade:\nClube= AVT|Area=AM|Cod=005|Icone=Sample}}\n{{Especialidade Obsoleta}}\n"
-    . "{{Biografia:Foto=Sample|Nascimento=26 de novembro de 1827|Cargo=Diretor|Mandato=2001 a 2003}}\n{{Outro:fica}}";
-[$clean, $structured] = MDAWiki\NormalizedTemplateMigration::extract($legacy, []);
-check(!str_contains($clean, '{{Especialidade') && !str_contains($clean, '{{Biografia')
-    && str_contains($clean, '{{Outro:fica}}'), 'Somente a marcação dos templates desta fase deve ser retirada.');
-check(array_column($structured, 'template') === ['adventurer_honor', 'person']
-    && $structured[0]['meta']['is_obsolete'] && $structured[0]['meta']['code'] === '5'
-    && $structured[1]['meta']['birth_date'] === '1827-11-26'
-    && $structured[1]['meta']['positions'][0]['end_date'] === '2003', 'Os dados legados devem ir para os templates estruturados.');
-[, $legacyDates] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Biografia:Nascimento=1º de junho de 1862|Morte=?|Cargo=Atual,Anterior,Primeiro|Mandato=1901-Atual,1871-1874 (1º mandato),Atual}}', []);
-$person = $legacyDates[0]['meta'];
-check($person['birth_date'] === '1862-06-01' && $person['death_date'] === ''
-    && array_column($person['positions'], 'start_date') === ['1901', '1871', '']
-    && array_column($person['positions'], 'end_date') === ['', '1874', ''],
-    'Datas ordinais, desconhecidas e mandatos em aberto devem ser migrados.');
-[, $legacyHonor] = MDAWiki\NormalizedTemplateMigration::extract(
-    "{{Especialidade:Area=AR|Nivele=2|Ano=1961\n Origem = Associação Geral}}", []);
-check($legacyHonor[0]['meta']['level'] === '2' && $legacyHonor[0]['meta']['year'] === '1961'
-    && $legacyHonor[0]['meta']['origin_institution'] === 'Associação Geral',
-    'Deve reconhecer o erro de grafia de Nível e a quebra de linha sem pipe.');
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Area=AR|Nivel=5}}', []);
-    throw new \LogicException('Nível fora da faixa deve interromper a migração.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), 'pathfinder_honor') && str_contains($error->getMessage(), '"level":"5"'),
-        'O diagnóstico deve incluir o tipo e o valor convertido.');
-}
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Biografia:Nascimento=Alonzo Jones}}', []);
-    throw new \LogicException('Data sem interpretação segura deve interromper a migração.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), 'Nascimento') && str_contains($error->getMessage(), 'Alonzo Jones'),
-        'O diagnóstico da data deve incluir o campo e o valor.');
-}
-$reportedTemplateCases = [
-    ['Alonzo-Jones', null, '{{Biografia:Nascimento=Alonzo Jones}}', ['birth_date' => '1850']],
-    ['Battle-Creek-College', 18, '{{Biografia:Fundação=1874|Nascimento=1900}}', ['birth_date' => '1900']],
-    ['Especialidade-de-Astronomia', 17, '{{Especialidade:Nivel=2---}}', ['level' => '2']],
-    ['Especialidade-de-Aventuras-com-Cristo', 12,
-        "{{Especialidade:Area=AM ?|Cod=016 ?|Icone=AM016 ?|Origem=Associação\r\nGeral|Nivel=1 ?|Ano=1989 ?}}",
-        ['area_code' => 'AM', 'code' => '16', 'icon' => 'AM016', 'origin_institution' => 'Associação Geral',
-            'level' => '1', 'year' => '1989']],
-    ['Especialidade-de-Boa-Conduta-Escolar', 2, '{{Especialidade:Cód.=048}}', ['code' => '48']],
-    ['Especialidade-de-Desenho-e-Pintura', 2, '{{Especialidade:Area=HM|Possui}}', ['area_code' => 'HM']],
-    ['Especialidade-de-Ecologia', 22, "{{Especialidade:Area=EN\r\n?|Origem=Associação Geral ?}}",
-        ['area_code' => 'EN', 'origin_institution' => 'Associação Geral']],
-    ['Especialidade-de-Fanfarra', 2, '{{Especialidade:Area=AR DJYENSMDJFET4|Cod=071}}',
-        ['area_code' => 'AR', 'code' => '71']],
-    ['Especialidade-de-Mamíferos', 11, '{{Especialidade:Nivel=100|Cod=010}}', ['level' => '', 'code' => '10']],
-    ['Especialidade-de-Mordomia', 13, '{{Especialidade:Ano=1986 ?}}', ['year' => '1986']],
-    ['Especialidade-de-Mountain-Biking', null, '{{Especialidade:Nivel=5|Cod=063}}', ['level' => '', 'code' => '63']],
-    ['Especialidade-de-Nós-e-Amarras', 15, "{{Especialidade:Ano=1975\r\n?}}", ['year' => '1975']],
-    ['Especialidade-de-Temperança', 17, '{{Especialidade:Nivel=3 ?}}', ['level' => '3']],
-    ['Estudos-da-Natureza-aventureiros', 5, '{{Especialidade:Clube=AVT|Area=EN|Cod=EN019|Icone=Insetos}}',
-        ['area_code' => 'EN', 'code' => '', 'icon' => 'Insetos']],
-    ['Harry-Fenner', 11, "{{Biografia:Nascimento=1862|O Registro Histórico\r\nTexto legado.}}", ['birth_date' => '1862']],
-    ['Luther-Warren', null, '{{Biografia:Crédito da imagem=Crédito: Centro de Pesquisa Adventista.|Nascimento=1864}}',
-        ['birth_date' => '1864']],
-];
-$reportedTemplateCases[] = ['Especialidade-de-Mamíferos', 12, '{{Especialidade:Nivel=100}}', ['level' => '']];
-$reportedTemplateCases[] = ['Especialidade-de-Mountain-Biking', 1, '{{Especialidade:Nivel=5}}', ['level' => '']];
-$reportedTemplateCases[] = ['Harry-Fenner', 12, '{{Biografia:Texto=Olá|Nascimento=1862}}', ['birth_date' => '1862']];
-[$collegeSource, $collegeTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    'Texto{{Biografia:Mandato=1874}}', [], 'Battle-Creek-College', 19);
-check($collegeSource === 'Texto' && $collegeTemplates === [], 'A revisão 19 da faculdade deve ficar sem ficha de pessoa.');
-[, $warrenTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Biografia:Cargo=Diretor|Mandato=Primeirio mandato}}', [], 'Luther-Warren', 8);
-$warrenPosition = $warrenTemplates[0]['meta']['positions'][0];
-check($warrenPosition['title'] === 'Diretor' && $warrenPosition['start_date'] === '' && $warrenPosition['end_date'] === '',
-    'O mandato inválido deve ficar em branco e o cargo deve ser preservado.');
-foreach ($reportedTemplateCases as [$slug, $revision, $source, $expected]) {
-    [$cleaned, $converted] = MDAWiki\NormalizedTemplateMigration::extract('Texto' . $source, [], $slug, $revision);
-    check($cleaned === 'Texto' && array_intersect_assoc($expected, $converted[0]['meta']) === $expected,
-        'A migração deve aplicar a correção revisada em ' . $slug . '.');
-}
-try {
-    MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade:Nivel=100}}', [], 'Outra-Página');
-    throw new \LogicException('Uma página atual deve rejeitar um nível inválido.');
-} catch (\RuntimeException $error) {
-    check(str_contains($error->getMessage(), '"level":"100"'), 'Nível inválido em outra página deve continuar visível.');
-}
-[$historySource, $historyTemplates] = MDAWiki\NormalizedTemplateMigration::extract(
-    'Texto{{Especialidade:Area=EN|Cod=010|Nivel=100|Ano=1900|Icone=[[inválido]]|Extra=1|fragmento}}'
-    . '{{Biografia:Nascimento=31/02/1900|Morte=Não sei|Cargo=,Diretor|Mandato=1874,1900 a desconhecido'
-    . '|Antecessor=,[[Página|Rótulo]]|Sucessor=,Nome|Texto=Olá}}', [], 'Outra-Página', 99);
-$historyHonor = $historyTemplates[0]['meta'];
-$historyPerson = $historyTemplates[1]['meta'];
-check($historySource === 'Texto' && $historyHonor['level'] === '' && $historyHonor['icon'] === ''
-    && $historyHonor['code'] === '10' && $historyHonor['year'] === '1900',
-    'No histórico, valores inválidos e parâmetros desconhecidos não devem impedir a migração da especialidade.');
-check($historyPerson['birth_date'] === '' && $historyPerson['death_date'] === ''
-    && $historyPerson['positions'] === [['title' => 'Diretor', 'start_date' => '1900', 'end_date' => '',
-        'predecessor' => '', 'successor' => 'Nome']],
-    'No histórico, deve preservar o cargo e os dados conversíveis e descartar itens sem cargo.');
-$bodyWithParagraphs = "  Primeiro parágrafo\r\n\r\nSegundo parágrafo\r\n";
-[$withoutLeadingBlank, $convertedBiography] = MDAWiki\NormalizedTemplateMigration::extract(
-    "{{Biografia:Nascimento=1900}}\r\n \t\r\n" . $bodyWithParagraphs, []);
-check($withoutLeadingBlank === $bodyWithParagraphs, 'A migração deve remover linhas vazias iniciais e preservar a formatação do corpo.');
-check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, $convertedBiography)
-    === [$bodyWithParagraphs, $convertedBiography], 'Uma nova execução deve limpar o início de páginas já convertidas.');
-check(MDAWiki\NormalizedTemplateMigration::extract("\n" . $bodyWithParagraphs, [])
-    === ["\n" . $bodyWithParagraphs, []], 'Textos sem templates devem manter a formatação original.');
-[, $standalone] = MDAWiki\NormalizedTemplateMigration::extract('{{Especialidade Obsoleta}}', []);
-check($standalone[0]['template'] === 'pathfinder_honor' && $standalone[0]['meta']['area_code'] === ''
-    && $standalone[0]['meta']['is_obsolete'], 'Um aviso avulso deve gerar uma ficha vazia de Desbravadores.');
-[, $pathfinderMigration] = MDAWiki\NormalizedTemplateMigration::extract(
-    '{{Especialidade:Area=ME|Cores=AM|Origem=Divisão do Sul do Pacífic}}', []);
-check($pathfinderMigration[0]['template'] === 'pathfinder_honor' && $pathfinderMigration[0]['meta']['master']
-    && $pathfinderMigration[0]['meta']['area_code'] === 'AM'
-    && $pathfinderMigration[0]['meta']['origin_institution'] === 'Divisão Sul do Pacífico', 'Deve reconhecer o mestrado e normalizar a origem legada.');
-$legacyPage = '/v1/pages/Migracao-Templates';
-check($auth->handle('PUT', $legacyPage, [], $origin, ['source' => 'Inicial', 'title' => 'Migração Templates',
-    'base_version' => ''], $csrf)->status === 200, 'A página de teste deve ser criada.');
-$legacyPageId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'migracao-templates'")->fetchColumn();
-$db->prepare('UPDATE pages SET source = ? WHERE id = ?')->execute([$legacy, $legacyPageId]);
-$db->prepare('UPDATE page_revisions SET source = ?, templates = NULL WHERE page_id = ?')
-    ->execute([MDAWiki\MarkdownRevisionSource::wrapWiki("{{Especialidade Obsoleta}}{{Biografia:Mandato=1874|Texto=Olá}}\r\nHistórico"), $legacyPageId]);
-$migrationDb = new MDAWiki\Database($db);
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, false) === 0
-    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $legacy,
-    'A simulação não deve gravar os dados.');
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
-    && $db->query("SELECT source FROM pages WHERE id = $legacyPageId")->fetchColumn() === $clean,
-    'A aplicação deve gravar o artigo sem as marcações migradas.');
-$record = $db->query("SELECT source, templates FROM page_revisions WHERE page_id = $legacyPageId")->fetch(PDO::FETCH_ASSOC);
-check($record['source'] === 'Histórico' && json_decode($record['templates'], true)[0]['template'] === 'pathfinder_honor',
-    'A revisão deve manter os próprios dados, independentes da ficha atual.');
-check(MDAWiki\NormalizedTemplateMigration::run($migrationDb, $authConfig, true) === 0
-    && (int) $db->query("SELECT COUNT(*) FROM page_revisions WHERE page_id = $legacyPageId")->fetchColumn() === 1,
-    'Reexecutar a migração não deve criar revisão.');
-
 $pilotPath = '/v1/pages/Piloto-Markdown';
-$wikiSource = "#Primeiro\n#Segundo\n#@Subitem";
-check($auth->handle('PUT', $pilotPath, [], $origin, ['source' => $wikiSource, 'title' => 'Piloto Markdown',
-    'base_version' => ''], $csrf)->status === 200, 'Deve criar o artigo wiki para o piloto.');
-// Simulate a database where this article still has wiki revisions to migrate.
-$db->exec("ALTER TABLE page_revisions ADD COLUMN source_format VARCHAR(8) NOT NULL DEFAULT 'markdown'");
-$db->prepare("UPDATE page_revisions SET source = ?, source_format = 'wiki' WHERE slug = ?")
-    ->execute([$wikiSource, 'Piloto-Markdown']);
-$markdownMigration = new MDAWiki\MarkdownMigration($migrationDb, $authConfig);
-check($markdownMigration->run('Piloto-Markdown', false, false, false) === 0, 'O piloto deve passar na simulação.');
-check($markdownMigration->run('Piloto-Markdown', true, false, false) === 0, 'A conversão deve gravar o artigo piloto.');
-$editor = $auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data'];
-check($editor['format'] === 'markdown' && str_contains($editor['source'], 'a. Subitem'),
-    'O editor deve ler o novo formato e a fonte convertida.');
-check($db->query("SELECT source_format FROM page_revisions WHERE slug = 'Piloto-Markdown'")->fetchColumn() === 'markdown',
-    'Aplicar a conversão ao artigo deve converter também suas revisões.');
+$pilotSource = "1. Primeiro\n2. Segundo\n   a. Subitem";
+check($auth->handle('PUT', $pilotPath, [], $origin, [
+    'source' => $pilotSource, 'title' => 'Piloto Markdown', 'base_version' => '',
+], $csrf)->status === 200, 'Deve criar o artigo para testar a atualização do HTML.');
 $revision = $auth->handle('GET', $pilotPath . '/history', [], $origin)->body['data']['revisions'][0];
-check(!isset($revision['format']) && str_contains($revision['source'], 'a. Subitem'), 'O histórico deve armazenar a fonte em Markdown.');
-check($markdownMigration->run('Piloto-Markdown', false, true, false) === 0, 'Deve ser possível reverter a conversão.');
-check($auth->handle('GET', $pilotPath . '/editor', [], $origin)->body['data']['format'] === 'wiki', 'O rollback deve restaurar o formato wiki.');
+check(!isset($revision['format']) && $revision['source'] === $pilotSource,
+    'O histórico deve armazenar a fonte em Markdown.');
 
 $onDemand = MDAWiki\NormalizedPageRepository::forPublicRequests(new MDAWiki\Database($db), $authConfig);
 $pilotId = (int) $db->query("SELECT id FROM pages WHERE slug = 'Piloto-Markdown'")->fetchColumn();

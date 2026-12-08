@@ -65,6 +65,25 @@ final class NormalizedPageRepository implements PageRepository
         return $row === null ? null : $this->withRelations($row);
     }
 
+    public function missingPage(string $slug): array
+    {
+        $page = self::lookup($this->db, $slug);
+        $title = ($page['kind'] ?? null) === 'system' ? null : ($page['title'] ?? null);
+        if ($title === null || $title === '') {
+            $title = str_replace(['-', '_'], ' ', $slug);
+        }
+        try {
+            [, $identifier] = PageSlugs::fromTitle($slug, '');
+        } catch (\RuntimeException) {
+            return ['title' => $title, 'mentions' => []];
+        }
+        $mentions = $this->relationCards(
+            '(SELECT page_id FROM page_missing_links WHERE href = ?
+                UNION SELECT page_id FROM page_links WHERE target_page_id = ?) l JOIN pages p ON p.id = l.page_id',
+            'p.id <> ?', ['/' . $identifier, $page['id'] ?? null, $page['id'] ?? 0]);
+        return ['title' => $title, 'mentions' => $mentions];
+    }
+
     private function withRelations(array $row): array
     {
         $page = $this->present($row);
@@ -157,7 +176,7 @@ final class NormalizedPageRepository implements PageRepository
                     AND target.kind NOT IN ('image', 'system') AND target.slug NOT LIKE '@%'",
             'paginas' => $pages,
             'categorias' => $pages . ' AND EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)',
-            'paginas_sem_categoria' => $pages . ' AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)',
+            'paginas_sem_categoria' => $pages . ' AND ' . PageRelations::UNCATEGORIZED_ARTICLE,
             'imagens' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title, i.meta, f.size_bytes, f.storage_key
                 FROM images i LEFT JOIN files f ON f.id = i.file_id WHERE i.access_level_id <= ?',
             'imagens_inexistentes' => 'SELECT i.id, i.slug, COALESCE(i.title, i.slug) AS title
@@ -165,12 +184,7 @@ final class NormalizedPageRepository implements PageRepository
             'videos' => "SELECT v.id, p.slug, COALESCE(p.title, p.slug) AS title, v.url
                 FROM page_videos v JOIN pages p ON p.id = v.page_id
                 WHERE $public AND v.url IS NOT NULL AND v.url <> '' AND v.error_message IS NULL",
-            'links_inexistentes' => "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,
-                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title
-                FROM page_missing_links m JOIN pages p ON p.id = m.page_id
-                WHERE $public AND NOT EXISTS (
-                    SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
-                ) GROUP BY m.href",
+            'links_inexistentes' => $this->missingPagesQuery($public),
             default => throw new HttpError(404, 'catalog_not_found', 'Lista não encontrada.'),
         };
         if (in_array($type, ['imagens', 'imagens_inexistentes'], true)) {
@@ -178,6 +192,7 @@ final class NormalizedPageRepository implements PageRepository
         }
         $rows = $this->db->rows($sql . ' ORDER BY title, id LIMIT ? OFFSET ?', [...$params, $limit + 1, $offset]);
         $items = array_slice($rows, 0, $limit);
+        if ($type === 'links_inexistentes') $items = self::withMissingPageSlugs($items);
         if ($type === 'imagens') {
             foreach ($items as &$item) {
                 $meta = json_decode($item['meta'], true) ?? [];
@@ -192,6 +207,58 @@ final class NormalizedPageRepository implements PageRepository
         }
         return ['type' => $type, 'items' => $items,
             'next_offset' => count($rows) > $limit ? $offset + $limit : null];
+    }
+
+    private function missingPagesQuery(string $sourceFilter = '', bool $withCount = false): string
+    {
+        $sourceFilter = $sourceFilter === '' ? '' : $sourceFilter . ' AND ';
+        $count = $withCount ? ' COUNT(*) AS reference_count,' : '';
+        return "SELECT m.href AS id, SUBSTRING(m.href, 2) AS slug,$count
+                    COALESCE(MIN(NULLIF(m.link_text, '')), REPLACE(SUBSTRING(m.href, 2), '-', ' ')) AS title,
+                    MIN(CASE WHEN REPLACE(REPLACE(TRIM(m.link_text), ' ', '-'), '_', '-') = SUBSTRING(m.href, 2) COLLATE utf8mb4_unicode_ci
+                        THEN m.link_text END) AS slug_title
+                FROM page_missing_links m JOIN pages p ON p.id = m.page_id
+                WHERE {$sourceFilter}NOT EXISTS (
+                    SELECT 1 FROM pages target WHERE target.identifier = SUBSTRING(m.href, 2)
+                ) GROUP BY m.href";
+    }
+
+    private static function withMissingPageSlugs(array $items): array
+    {
+        foreach ($items as &$item) {
+            if ($item['slug_title'] !== null) {
+                try {
+                    [$slug, $identifier] = PageSlugs::fromTitle($item['slug_title'], $item['slug']);
+                    if ('/' . $identifier === $item['id']) $item['slug'] = $slug;
+                } catch (\RuntimeException) {
+                    // Keep the stored address when a legacy entry cannot be normalized.
+                }
+            }
+            unset($item['slug_title']);
+        }
+        unset($item);
+        return $items;
+    }
+
+    public function adminMissingPages(array $query): array
+    {
+        $pageSize = 30;
+        $page = max(1, (int) (filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
+        $direction = ($query['order'] ?? null) === 'asc' ? 'ASC' : 'DESC';
+        $sort = ($query['sort'] ?? null) === 'title' ? "title $direction" : "reference_count $direction, title";
+        $search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 250) : '';
+        $from = ' FROM (' . $this->missingPagesQuery(withCount: true) . ') missing';
+        $params = [];
+        if ($search !== '') {
+            $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $from .= " WHERE title LIKE ? ESCAPE '!' OR slug COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'";
+            $params = [$pattern, $pattern];
+        }
+        $total = (int) $this->db->one('SELECT COUNT(*) AS total' . $from, $params)['total'];
+        $page = min($page, max(1, (int) ceil($total / $pageSize)));
+        $rows = $this->db->rows('SELECT *' . $from . " ORDER BY $sort, id LIMIT ? OFFSET ?",
+            [...$params, $pageSize, ($page - 1) * $pageSize]);
+        return ['items' => self::withMissingPageSlugs($rows), 'total' => $total, 'page' => $page, 'page_size' => $pageSize];
     }
 
     public function statistics(): array

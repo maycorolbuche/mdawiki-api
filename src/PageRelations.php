@@ -5,14 +5,20 @@ namespace MDAWiki;
 
 final class PageRelations
 {
+    public const UNCATEGORIZED_ARTICLE = "p.kind NOT IN ('image', 'system') AND p.slug NOT LIKE '@%'
+        AND p.source REGEXP '[^[:space:]]'
+        AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.page_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM page_categories c WHERE c.category_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM page_redirects r WHERE r.page_id = p.id)";
+
     public function __construct(private Database $db)
     {
     }
 
-    public function replace(int $pageId, string $source, array $rendered, ?array $categoryIds = null): void
+    public function replace(int $pageId, array $rendered, ?array $categoryIds = null): void
     {
         foreach (['page_categories', 'page_links', 'page_missing_links', 'page_external_links', 'page_redirects', 'page_includes',
-            'page_markup_index', 'page_headings', 'page_images', 'page_videos'] as $table) {
+            'page_headings', 'page_images', 'page_videos'] as $table) {
             $this->db->run("DELETE FROM {$table} WHERE page_id = ?", [$pageId]);
         }
 
@@ -42,21 +48,12 @@ final class PageRelations
         }
 
         $includes = $rendered['includes'];
-        if (!isset($rendered['markdown'])) {
-            preg_match_all('~{{Incluir:([^{}]+)}}~iu', $source, $matches);
-            $includes = array_map(static fn (string $include): array =>
-                array_pad(explode('#', trim($include), 2), 2, ''), $matches[1]);
-        }
         foreach ($includes as $i => [$name, $section]) {
             $id = $this->target(trim($name));
             if ($id !== null && $id !== $pageId) {
                 $this->db->run('INSERT INTO page_includes (page_id, target_page_id, position, section_anchor) VALUES (?, ?, ?, ?)',
                     [$pageId, $id, $i + 1, self::field($section)]);
             }
-        }
-        foreach ($rendered['templates'] as $i => $template) {
-            $this->db->run('INSERT INTO page_markup_index (page_id, position, template_key, template_source) VALUES (?, ?, ?, ?)',
-                [$pageId, $i + 1, self::field(Database::id($template)), self::field('{{' . $template . '}}')]);
         }
         foreach ($rendered['headings'] as $i => $heading) {
             $this->db->run('INSERT INTO page_headings (page_id, position, title, heading_key, anchor, heading_level)

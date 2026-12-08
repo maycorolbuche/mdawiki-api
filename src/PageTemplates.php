@@ -85,33 +85,6 @@ final class PageTemplates
         return array_values(array_replace(array_intersect_key(self::FIELDS, $templates), $templates));
     }
 
-    public static function cleanLegacyRevisionMeta(string $type, array $meta): array
-    {
-        foreach ($meta as $key => $value) {
-            if (is_string($value)) $meta[$key] = self::cleanLegacyField($value, $key);
-        }
-        if ($type === 'person') {
-            $positions = [];
-            foreach ($meta['positions'] as $position) {
-                foreach ($position as $key => $value) $position[$key] = self::cleanLegacyField($value, $key);
-                if ($position['title'] !== '') $positions[] = $position;
-                if (count($positions) === 100) break;
-            }
-            $meta['positions'] = $positions;
-        }
-        foreach (self::invalidHonorFields($type, $meta) as $key) $meta[$key] = '';
-        return $meta;
-    }
-
-    private static function cleanLegacyField(string $value, string $key): string
-    {
-        try {
-            return self::field($value, $key);
-        } catch (HttpError) {
-            return '';
-        }
-    }
-
     private static function invalidHonorFields(string $type, array $fields): array
     {
         if ($type === 'person') return [];
@@ -162,51 +135,11 @@ final class PageTemplates
         throw new HttpError(422, 'invalid_page_templates', 'Confira os campos dos templates. Use apenas um template de cada tipo e datas no formato AAAA, AAAA-MM ou AAAA-MM-DD.');
     }
 
-    // Use the existing honor and image renderers. Text fields are escaped before entering the wiki pipeline.
-    public static function renderSource(array $templates, array &$biographies): string
-    {
-        $blocks = [];
-        foreach ($templates as ['template' => $type, 'meta' => $meta]) {
-            if ($type === 'person') {
-                $marker = 'MDABIO' . bin2hex(random_bytes(16));
-                $biographies[$marker] = self::person($meta);
-                $blocks[] = $marker;
-            } else {
-                $honor = self::honor($type, $meta);
-                if ($honor !== '') $blocks[] = $honor;
-            }
-        }
-        return $blocks === [] ? '' : implode("\n\n", $blocks) . "\n\n";
-    }
-
-    private static function honor(string $type, array $meta): string
-    {
-        $club = $type === 'adventurer_honor' ? 'AVT' : 'DBV';
-        $notice = $meta['is_obsolete'] ? '{{Especialidade Obsoleta:Clube=' . $club . '}}' : '';
-        if ($meta['area_code'] === '') return $notice;
-
-        if (ctype_digit($meta['code'])) $meta['code'] = str_pad($meta['code'], 3, '0', STR_PAD_LEFT);
-        if ($type === 'pathfinder_honor' && $meta['master']) {
-            $meta['color_scheme'] = $meta['area_code'];
-            $meta['area_code'] = 'ME';
-        }
-        $values = ['Clube=' . $club];
-        foreach (['area_code' => 'Area', 'code' => 'Cod', 'icon' => 'Icone', 'level' => 'Nivel',
-            'year' => 'Ano', 'origin_institution' => 'Origem', 'color_scheme' => 'Cores'] as $key => $label) {
-            $value = $meta[$key] ?? '';
-            if ($value === '' && isset($meta[$key]) && in_array($key, ['code', 'level', 'year', 'origin_institution'], true)) {
-                $value = '-';
-            }
-            if ($value !== '' || $key === 'area_code') $values[] = $label . '=' . ($key === 'icon' ? $value : self::escape($value));
-        }
-        $honor = '{{Especialidade:' . implode('|', $values) . '}}';
-        return $notice === '' ? $honor : $notice . "\n" . $honor;
-    }
-
-    private static function person(array $meta): string
+    public static function renderPerson(array $meta, string $slug, callable $image, callable $link): string
     {
         $html = '<div class="biography border rounded p-2">';
-        if ($meta['photo'] !== '') $html .= '{{Imagem:' . $meta['photo'] . '}}';
+        [$photo] = PageSlugs::fromTitle($slug, '');
+        $html .= '<figure>' . $image($photo, '100%') . '</figure>';
         foreach (['birth_date' => ['Nascimento', '<i class="bi bi-star-fill"></i>'], 'death_date' => ['Morte', '†']] as $key => [$label, $icon]) {
             if ($meta[$key] !== '') {
                 $html .= '<p class="text-center mb-2"><span aria-hidden="true">' . $icon
@@ -215,15 +148,25 @@ final class PageTemplates
             }
         }
         foreach ($meta['positions'] as $position) {
-            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7 biography-position-title">' . self::escape($position['title']) . '</dd>';
+            $title = self::escape($position['title']);
+            $title = preg_replace_callback('~&#91;&#91;((?:(?!&#91;|&#93;|&#124;).)+)(?:&#124;((?:(?!&#91;|&#93;).)+))?&#93;&#93;~u',
+                static fn (array $match): string => $link(
+                    html_entity_decode(trim($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    html_entity_decode($match[2] ?? $match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                ), $title);
+            $html .= '<dl class="row g-1 border-top pt-2 mb-2"><dt class="col-5">Cargo:</dt><dd class="col-7">' . $title . '</dd>';
             $dates = array_filter([$position['start_date'], $position['end_date']]);
             if ($dates !== []) {
-                $html .= '<dt class="col-5">Mandato:</dt><dd class="col-7">' . implode(' a ', array_map(self::localizedDate(...), $dates)) . '</dd>';
+                $mandate = implode(' a ', array_map(self::localizedDate(...), $dates));
+                if ($position['start_date'] !== '' && $position['end_date'] === '') {
+                    $mandate .= ' – atual';
+                }
+                $html .= '<dt class="col-5">Mandato:</dt><dd class="col-7">' . $mandate . '</dd>';
             }
             foreach (['predecessor' => 'Antecessor', 'successor' => 'Sucessor'] as $key => $label) {
                 if ($position[$key] !== '') {
-                    $html .= '<dt class="col-5">' . $label . ':</dt><dd class="biography-person-link">'
-                        . self::escape($position[$key]) . '</dd>';
+                    $html .= '<dt class="col-5">' . $label . ':</dt><dd class="col-7">'
+                        . $link($position[$key], $position[$key]) . '</dd>';
                 }
             }
             $html .= '</dl>';

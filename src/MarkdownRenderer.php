@@ -13,7 +13,7 @@ final class MarkdownRenderer
 {
     private NormalizedArticleHtml $article;
 
-    public function __construct(private Database $db, private array $config, private WikiRenderer $wiki)
+    public function __construct(private Database $db, private array $config)
     {
         $this->article = new NormalizedArticleHtml(
             $db,
@@ -23,6 +23,16 @@ final class MarkdownRenderer
         );
     }
 
+    public static function e(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    public function previewHtml(string $html): string
+    {
+        return $this->article->decorate($html, imageLinksOnly: true)['html'];
+    }
+
     public function render(string $source, string $slug, array $templates = [], array $stack = []): array
     {
         $id = Database::id($slug);
@@ -30,7 +40,7 @@ final class MarkdownRenderer
             throw new HttpError(422, 'include_cycle', 'Inclusão circular ou profunda demais: ' . $slug);
         }
         $stack[] = $id;
-        $source = LegacyMarkdownConverter::withoutMarkdownTextSize($source);
+        $source = MarkdownSyntax::withoutTextSize($source);
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (is_file($autoload)) require_once $autoload;
         $converter = new GithubFlavoredMarkdownConverter([
@@ -214,12 +224,38 @@ final class MarkdownRenderer
         $html = preg_replace_callback('/' . $prefix . '\d+x/', static function (array $match) use ($operations): string {
             [$kind, $value] = $operations[$match[0]];
             if ($kind !== 'attribute') return '';
-            return $value === 'quebra' ? '<br>' : WikiRenderer::e('{' . $value . '}');
+            return $value === 'quebra' ? '<br>' : self::e('{' . $value . '}');
         }, $html);
-        $cards = $templates === [] ? null : $this->wiki->render('', $slug, templates: $templates);
-        $this->merge($meta, $cards, true);
-        // The wiki renderer emits blank lines after its cards. Markdown controls the body spacing.
-        $cardHtml = preg_replace('~(?:\s|&nbsp;|<br\s*/?>)+\z~i', '', $cards['html'] ?? '');
+        $cardMeta = ['links' => [], 'images' => [], 'image_refs' => [], 'templates' => []];
+        $cardHtml = PageTemplateHtml::render($templates, $slug,
+            function (string $name, string $width, bool $template = false) use (&$cardMeta): string {
+                [$name] = PageSlugs::fromTitle($name, '');
+                $file = $this->article->image($name);
+                $url = rtrim($this->config['media_public_url'], '/') . '/' . ($file['storage_key'] ?? Media::MISSING_IMAGE);
+                $cardMeta['images'][] = $url;
+                $cardMeta['image_refs'][] = ['name' => $name, 'url' => $url, 'image_id' => $file['image_id'] ?? null,
+                    'template' => $template ? 'S' : 'N'];
+                $cardMeta['templates'][] = 'Imagem:' . $name;
+                $href = '/i/' . rawurlencode($file['slug'] ?? $name);
+                $size = $width === '100%' ? ' style="width:100%;max-width:100%;height:auto"' : ' width="' . $width . '"';
+                return '<a href="' . self::e($href) . '"><img src="' . self::e($url) . '" alt="'
+                    . self::e($name) . '"' . $size . '></a>';
+            },
+            function (string $name, string $label) use (&$cardMeta): string {
+                try {
+                    [$slug, $identifier] = PageSlugs::fromTitle($name, '');
+                } catch (\RuntimeException) {
+                    return self::e($label);
+                }
+                $page = NormalizedPageRepository::lookup($this->db, $slug);
+                $target = $page['slug'] ?? $slug;
+                $cardMeta['links'][] = ['id' => $identifier, 'slug' => $target, 'title' => $label, 'hash' => ''];
+                $class = $page ? '' : ' class="link_nok text-danger"';
+                return '<a' . $class . ' href="' . self::e(rtrim($this->config['frontend_url'], '/')
+                    . '/' . rawurlencode($target) . '/') . '">' . self::e($label) . '</a>';
+            }
+        );
+        $this->merge($meta, $cardMeta, true);
         return $meta + ['html' => $cardHtml . $html, 'text' => trim(preg_replace('/' . $prefix . '\d+x/', '', $text))];
     }
 
@@ -254,15 +290,13 @@ final class MarkdownRenderer
         $name = rawurldecode($path);
         $row = NormalizedPageRepository::lookup($this->db, $name);
         if (!$row || !$row['is_searchable'] || $row['kind'] === 'system' || $row['kind'] === 'image') {
-            return '<strong>Página incluída não encontrada: ' . WikiRenderer::e($name) . '</strong>';
+            return '<strong>Página incluída não encontrada: ' . self::e($name) . '</strong>';
         }
         $section = $options === 'parte=introducao' ? '!' : $fragment;
         $meta['includes'][] = [$row['slug'], $section];
-        $markdown = ($row['source_format'] ?? 'wiki') === 'markdown';
-        $source = MarkdownSyntax::section($row['source'] ?? '', $section, $markdown, includeSubsections: $options !== 'subsecoes=nao');
+        $source = MarkdownSyntax::section($row['source'] ?? '', $section, includeSubsections: $options !== 'subsecoes=nao');
         $templates = $section === '' || $section === '!' ? (new PageTemplates($this->db))->load((int) $row['id']) : [];
-        $included = $markdown ? $this->render($source, $row['slug'], $templates, $stack)
-            : $this->wiki->render($source, $row['slug'], templates: $templates, includeStack: $stack);
+        $included = $this->render($source, $row['slug'], $templates, $stack);
         $this->merge($meta, $included);
         return $included['html'];
     }

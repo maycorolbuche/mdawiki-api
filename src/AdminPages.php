@@ -17,6 +17,7 @@ final class AdminPages
         $page = max(1, (int) (filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
         $filters = [];
         $parameters = [];
+        if (($query['uncategorized'] ?? null) === '1') $filters[] = PageRelations::UNCATEGORIZED_ARTICLE;
         if ($search !== '') {
             $pattern = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
             $filters[] = "(p.title LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!')";
@@ -72,7 +73,7 @@ final class AdminPages
             $this->db->run('DELETE FROM page_links WHERE target_page_id = ?', [$id]);
             foreach (['page_categories', 'page_external_links', 'page_headings', 'page_includes', 'page_links',
                 'page_images', 'page_missing_links', 'page_rebuild_queue', 'page_redirects', 'page_revisions',
-                'page_markup_index', 'page_templates', 'page_videos', 'page_visits'] as $table) {
+                'page_templates', 'page_videos', 'page_visits'] as $table) {
                 $this->db->run("DELETE FROM $table WHERE page_id = ?", [$id]);
             }
             $this->db->run('DELETE FROM pages WHERE id = ?', [$id]);

@@ -44,35 +44,36 @@ final class Application
         if ($method === 'OPTIONS') {
             return new Response(204, [], $headers + ['Access-Control-Allow-Methods' => 'GET, POST, PUT, OPTIONS', 'Access-Control-Allow-Headers' => 'Accept, Content-Type, X-CSRF-Token']);
         }
-        $normalized = $this->config['normalized_read_only'] ?? false;
-        $previewAccountRoute = ($method === 'GET' && in_array($path, ['/v1/auth/session', '/v1/profile'], true))
+        $featureRoute = ($method === 'GET' && in_array($path, ['/v1/auth/session', '/v1/profile'], true))
             || ($method === 'PUT' && $path === '/v1/profile')
-            || ($method === 'POST' && in_array($path, ['/v1/auth/login', '/v1/auth/logout', '/v1/auth/register', '/v1/auth/activate', '/v1/auth/resend'], true))
+            || ($method === 'POST' && in_array($path, ['/v1/auth/login', '/v1/auth/logout', '/v1/auth/register', '/v1/auth/activate', '/v1/auth/resend', '/v1/auth/forgot', '/v1/auth/reset'], true))
             || ($method === 'GET' && preg_match('~^/v1/view/[^/]+$~D', $path))
-            || ($method === 'GET' && $path === '/v1/catalog' && ($query['type'] ?? null) === 'atualizar'
-                && ($this->config['normalized_editor'] ?? false));
-        $normalizedPageRoute = ($this->config['normalized_editor'] ?? false) && (
+            || ($method === 'GET' && $path === '/v1/catalog' && ($query['type'] ?? null) === 'atualizar');
+        $pageActionRoute = (
             ($method === 'GET' && preg_match('~^/v1/pages/[^/]+/(editor|history)$~D', $path))
             || ($method === 'POST' && preg_match('~^/v1/pages/[^/]+/(preview|restore|rebuild)$~D', $path))
             || ($method === 'PUT' && preg_match('~^/v1/pages/[^/]+$~D', $path)));
-        $previewAccountRoute = $previewAccountRoute || $normalizedPageRoute
-            || ($normalized && $method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
-            || ($normalized && $method === 'POST' && in_array($path, ['/v1/profile/photo', '/v1/visits'], true))
-            || ($normalized && in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
-        $adminRoute = ($this->config['normalized_editor'] ?? false) && in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/disambiguations'], true);
-        $previewAccountRoute = $previewAccountRoute || $adminRoute
-            || ($normalized && $method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
-        if ($normalized && !$previewAccountRoute
+        $aiRoute = $method === 'POST' && $path === '/v1/ai/page-suggestion';
+        $featureRoute = $featureRoute || $pageActionRoute || $aiRoute
+            || ($method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
+            || ($method === 'POST' && in_array($path, ['/v1/profile/password', '/v1/profile/photo', '/v1/visits'], true))
+            || (in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
+        $adminRoute = in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
+        $featureRoute = $featureRoute || $adminRoute
+            || ($method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
+        if ($this->features !== null && !$featureRoute
             && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
             return new Response(501, ['error' => ['code' => 'read_only_preview', 'message' => 'A base migrada está em prévia de leitura pública.']], $headers);
         }
-        if ($this->features !== null && ($adminRoute || ($normalized ? $previewAccountRoute : (preg_match('~^/v1/(auth/|profile(?:/|$)|media$|search$|catalog$|statistics$|home$|visits$|view/|users(?:/|$))~', $path) || preg_match('~^/v1/pages/[^/]+/(editor|history|preview|restore|rebuild)$~D', $path) || ($method === 'PUT' && str_starts_with($path, '/v1/pages/')))))) {
+        if ($this->features !== null && $featureRoute) {
             if ($method !== 'GET' && $origin === '') return new Response(403, ['error'=>['code'=>'origin_required','message'=>'Origem da solicitação ausente.']], $headers);
             try {
                 $dispatch = fn () => (($this->features)())->handle($method, $path, $query, $body, $csrf, $ip);
                 $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|disambiguations)$|media$|profile/photo$|pages/|images/)~', $path);
                 $response = $mediaWrite ? MediaStorage::withWriteLock($this->config['storage_dir'], $dispatch) : $dispatch();
                 return new Response($response->status,$response->body,$headers+$response->headers,$response->rawBody);
+            } catch (HttpError $error) {
+                return new Response($error->status, ['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]], $headers);
             } catch (Throwable $error) {
                 $id=bin2hex(random_bytes(8));error_log('['.$id.'] '.$error);
                 return new Response(503,['error'=>['code'=>'service_unavailable','message'=>'Falha ao processar a solicitação.','request_id'=>$id,'details'=>ErrorDetails::describe($error,'feature_request',(bool)($this->config['debug'] ?? false),$this->config)]],$headers);
@@ -90,7 +91,7 @@ final class Application
         $stage = 'routing';
         $debug = (bool) ($this->config['debug'] ?? false);
         try {
-            if (($this->config['normalized_read_only'] ?? false) && in_array($path, ['/v1/home', '/v1/search', '/v1/statistics', '/v1/catalog'], true)) {
+            if (in_array($path, ['/v1/home', '/v1/search', '/v1/statistics', '/v1/catalog'], true)) {
                 $repository = ($this->repository)();
                 try {
                     $data = match ($path) {
@@ -133,17 +134,17 @@ final class Application
                 if ($row !== null) {
                     return new Response(200, ['data' => $this->present($row)], $headers);
                 }
-                $details = ['layer' => 'article', 'stage' => $stage, 'database' => 'query_succeeded', 'lookup_field' => ($this->config['normalized_read_only'] ?? false) ? 'identifier' : 'NOME_URL', 'reason' => 'not_found_or_not_public'];
+                $details = ['layer' => 'article', 'stage' => $stage, 'database' => 'query_succeeded', 'lookup_field' => 'identifier', 'reason' => 'not_found_or_not_public'];
                 if ($debug) {
                     $details['slug'] = $slug;
-                    if ($repository instanceof DiagnosablePageRepository) {
-                        $stage = 'page_diagnostic_query';
-                        $details['lookup'] = $repository->diagnose($slug);
-                    }
                 }
-                return new Response(404, ['error' => ['code' => 'not_found', 'message' => 'Artigo não encontrado ou não disponível para consulta pública.', 'details' => $details]], $headers);
+                $error = ['code' => 'not_found', 'message' => 'Artigo não encontrado ou não disponível para consulta pública.', 'details' => $details];
+                if ($repository instanceof NormalizedPageRepository) $error['page'] = $repository->missingPage($slug);
+                return new Response(404, ['error' => $error], $headers);
             }
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota da API não encontrada. O banco de dados não foi consultado.', 'details' => ['layer' => 'routing', 'method' => $method, 'path' => $path, 'database' => 'not_checked', 'routes' => $this->routes()]]], $headers);
+        } catch (HttpError $error) {
+            return new Response($error->status, ['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]], $headers);
         } catch (Throwable $error) {
             $id = bin2hex(random_bytes(8));
             error_log('[' . $id . '] ' . $error);
@@ -154,22 +155,17 @@ final class Application
 
     private function routes(): array
     {
-        return ['GET /health', 'GET /v1/catalog', 'GET /v1/pages', 'GET /v1/pages/{NOME_URL}'];
+        return ['GET /health', 'GET /v1/catalog', 'GET /v1/pages', 'GET /v1/pages/{slug}'];
     }
 
     public function present(array $row): array
     {
         $slug = $row['slug'];
-        $rawHtml=isset($this->config['media_public_url'])?Media::rewrite($row['html'] ?? '',$this->config):($row['html'] ?? '');
-        $html = str_replace(['{{{url_site}}}', '{{{url_diretorio}}}'], [$this->config['frontend_url'] . '/', ($this->config['media_public_url'] ?? $this->config['media_url']) . '/'], $rawHtml);
+        $rawHtml=Media::rewrite($row['html'] ?? '', $this->config);
+        $html = str_replace(['{{{url_site}}}', '{{{url_diretorio}}}'], [$this->config['frontend_url'] . '/', $this->config['media_public_url'] . '/'], $rawHtml);
         if (isset($this->config['media_public_url'])) {
             $media=rtrim($this->config['media_public_url'],'/');
             $html=str_replace(['https://mda.wiki.br/site/@imgs_wiki/','http://mda.wiki.br/site/@imgs_wiki/','https://mda.wiki.br/site/@imgs_user/','https://mda.wiki.br/site/@imgs/',$media.'/@imgs_wiki/',$media.'/@imgs_user/',$media.'/@imgs/'],[$media.'/wiki/',$media.'/wiki/',$media.'/users/',$media.'/assets/',$media.'/wiki/',$media.'/users/',$media.'/assets/'],$html);
-            if (str_starts_with(strtolower($row['id']),'imagem@')) {
-                $file=json_decode($html,true);
-                if (is_array($file) && !empty($file['url'])) { $url=$file['url'];if (!preg_match('~^https?://~',$url)) $url=$media.'/'.ltrim(str_replace('@imgs_wiki/','wiki/',$url),'/');$html='<figure><img src="'.htmlspecialchars($url,ENT_QUOTES,'UTF-8').'" alt="'.htmlspecialchars($row['title'] ?? '',ENT_QUOTES,'UTF-8').'"></figure>'; }
-                elseif (is_array($file) || $html==='') $html='<p>Esta página está sem imagem.</p>';
-            }
             $html=preg_replace_callback('~(href=[\'"])(?:https?://mda\.wiki\.br)/([^\'"<>]*)~i',fn($m)=>$m[1].$this->config['frontend_url'].'/'.$m[2],$html);
         }
         return [
@@ -189,7 +185,7 @@ final class Application
             'redirect_slug' => $row['redirect_slug'] ?? null,
             'redirect_title' => isset($row['redirect_title']) ? html_entity_decode($row['redirect_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8') : null,
             'image_usage' => $row['image_usage'] ?? [],
-            ...(($this->config['normalized_read_only'] ?? false) ? ['read_only' => !($this->config['normalized_editor'] ?? false) || ($row['kind'] ?? '') === 'image'] : []),
+            'read_only' => ($row['kind'] ?? '') === 'image',
         ];
     }
 }
