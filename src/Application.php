@@ -58,11 +58,14 @@ final class Application
             || ($method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
             || ($method === 'POST' && in_array($path, ['/v1/profile/password', '/v1/profile/photo', '/v1/visits'], true))
             || (in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
-        $adminRoute = in_array($path, ['/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
+        if ($path === '/v1/statistics') {
+            return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota não encontrada.']], $headers);
+        }
+        $adminRoute = in_array($path, ['/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
         $featureRoute = $featureRoute || $adminRoute
             || ($method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
         if ($this->features !== null && !$featureRoute
-            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|statistics|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
+            && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
             return new Response(501, ['error' => ['code' => 'read_only_preview', 'message' => 'A base migrada está em prévia de leitura pública.']], $headers);
         }
         if ($this->features !== null && $featureRoute) {
@@ -91,14 +94,13 @@ final class Application
         $stage = 'routing';
         $debug = (bool) ($this->config['debug'] ?? false);
         try {
-            if (in_array($path, ['/v1/home', '/v1/search', '/v1/statistics', '/v1/catalog'], true)) {
+            if (in_array($path, ['/v1/home', '/v1/search', '/v1/catalog'], true)) {
                 $repository = ($this->repository)();
                 try {
                     $data = match ($path) {
                         '/v1/home' => $repository->home(),
                         '/v1/catalog' => $repository->catalog($query),
                         '/v1/search' => $repository->search($query),
-                        '/v1/statistics' => $repository->statistics(),
                     };
                     return new Response(200, ['data' => $data], $headers);
                 } catch (HttpError $error) {

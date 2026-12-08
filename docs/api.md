@@ -27,7 +27,8 @@ A API mantém as rotas públicas abaixo e adiciona os fluxos do aplicativo. Nenh
 | GET /v1/view/{slug} | Artigo público consultado com sessão autenticada |
 | GET /v1/search?q=texto | items, next_offset; limit até 100 e offset |
 | GET /v1/catalog?type=categorias | Listas públicas; mesmos parâmetros de paginação |
-| GET /v1/statistics ou /home | Contadores, alterações recentes e populares |
+| GET /v1/home | Alterações recentes e populares |
+| GET /v1/admin/statistics | Contagens de páginas, imagens e acessos, exclusivas para administradores |
 | GET /v1/admin/users | Papel admin; campos cadastrais, sem credenciais |
 | PUT /v1/images/{slug} | data: imagem em data URL e base_version |
 | POST /v1/visits | slug; contador diário público, com debounce e sem contagem no build |

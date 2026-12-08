@@ -20,7 +20,7 @@ Em produção a raiz HTTP deve apontar exclusivamente para `public/`. `.env`, `s
 - `/v1/profile` e `/v1/profile/photo`: perfil e foto.
 - `GET /v1/view/{slug}`: leitura pública com sessão autenticada.
 - `GET /v1/pages/{slug}/editor`, `/history`; `PUT /v1/pages/{slug}`; `POST .../preview`, `/restore`, `/rebuild`.
-- `GET /v1/search`, `/catalog`, `/statistics`, `/home`; `/v1/admin/users` para administradores.
+- `GET /v1/search`, `/catalog`, `/home`; `/v1/admin/statistics` e `/v1/admin/users` para administradores.
 - `GET/PUT /v1/images/{slug}`, `POST /v1/visits`; `GET /media/{grupo}/{arquivo}` serve somente imagens do armazenamento da API.
 
 Escritas exigem origem autorizada, cookie de sessão e `X-CSRF-Token`; possuem limites de tentativas. Perfis não aceitam alteração de nível/ativação por atribuição em massa. E-mails usam PHPMailer/SMTP próprio e links do novo frontend. Senhas antigas são atualizadas após login.
