@@ -41,6 +41,14 @@ final class NormalizedPages
         return $user;
     }
 
+    public function editorDestination(string $slug, mixed $title): array
+    {
+        $this->editorAccount();
+        [$canonical, $identifier] = $this->titleAddress($title);
+        [, $currentIdentifier] = $this->newPageAddress($slug);
+        return ['slug' => $identifier === $currentIdentifier ? null : $canonical];
+    }
+
     public function editor(string $slug): array
     {
         $this->editorAccount();
@@ -150,6 +158,19 @@ final class NormalizedPages
         return [$canonical, $identifier];
     }
 
+    private function titleAddress(mixed $title): array
+    {
+        if (!is_string($title) || !mb_check_encoding($title, 'UTF-8') || mb_strlen(trim($title)) > 250) {
+            throw new HttpError(422, 'invalid_page', 'Título inválido.');
+        }
+        try {
+            [$slug, $identifier] = PageSlugs::fromTitle(trim($title), '');
+        } catch (\RuntimeException) {
+            throw new HttpError(422, 'invalid_page', 'Título inválido.');
+        }
+        return $this->newPageAddress($slug);
+    }
+
     private function insertPage(string $slug, array $user, string $now): array
     {
         [$canonical, $identifier] = $this->newPageAddress($slug);
@@ -250,6 +271,14 @@ final class NormalizedPages
             }
             $now = date('Y-m-d H:i:s');
             $new = $page === null;
+            if ($new || (!$rebuild && $title !== $page['title'])) {
+                [$titleSlug, $titleIdentifier] = $this->titleAddress($title);
+                [, $identifier] = $new ? $this->newPageAddress($slug) : [$page['slug'], $page['identifier']];
+                if ($titleIdentifier !== $identifier) {
+                    throw new HttpError(422, 'page_title_mismatch', 'O título informado corresponde a outro endereço.',
+                        ['slug' => $titleSlug]);
+                }
+            }
             $page ??= $this->insertPage($slug, $user, $now);
             $last = $this->db->one('SELECT MAX(revision_number) AS revision
                 FROM page_revisions WHERE page_id = ?', [$page['id']]);

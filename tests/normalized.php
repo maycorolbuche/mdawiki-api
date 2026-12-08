@@ -484,13 +484,27 @@ $previewLinks = $auth->handle('POST', $createSlug . '/preview', [], $origin, ['s
 check($previewLinks->status === 200 && str_contains($previewLinks->body['data']['html'], '>Especialidade</a>'),
     'A prévia em Markdown deve converter o link legado.');
 $create = ['title' => 'Novo artigo', 'source' => $draftSource, 'format' => 'markdown', 'base_version' => $draft->body['data']['base_version']];
-$created = $auth->handle('PUT', $createSlug, [], $origin, $create, $csrf);
+$matchingTitle = $auth->handle('GET', $createSlug . '/editor', ['title' => 'NóvO-artigO'], $origin);
+$otherTitle = $auth->handle('GET', $createSlug . '/editor', ['title' => 'Novo artigo Téste'], $origin);
+check($matchingTitle->status === 200 && array_key_exists('slug', $matchingTitle->body['data'])
+    && $matchingTitle->body['data']['slug'] === null && $otherTitle->body['data']['slug'] === 'Novo-artigo-Téste',
+    'O editor deve comparar identificadores e preservar acentos no endereço de destino.');
+$mismatched = $auth->handle('PUT', $createSlug, [], $origin, array_replace($create, ['title' => 'Outro título']), $csrf);
+check($mismatched->status === 422 && $mismatched->body['error']['code'] === 'page_title_mismatch'
+    && $mismatched->body['error']['slug'] === 'Outro-título' && $auth->handle('GET', $createSlug, [], $origin)->status === 404,
+    'Um título incompatível não deve criar uma página.');
+$created = $auth->handle('PUT', $createSlug, [], $origin, array_replace($create, ['title' => 'NóvO-artigO']), $csrf);
 check($created->status === 200 && $created->body['data']['slug'] === 'Novo-artigo'
     && $created->body['data']['revision'] === 1, 'Criação deve retornar URL canônica e primeira revisão.');
 check($auth->handle('GET', $createSlug . '/editor', [], $origin)->body['data']['source'] === $expectedSource
     && $db->query("SELECT source FROM page_revisions WHERE slug = 'Novo-artigo' AND revision_number = 1")->fetchColumn() === $expectedSource,
     'Artigo e revisão devem guardar links Markdown, preservando os exemplos em código.');
 check($auth->handle('PUT', $createSlug, [], $origin, $create, $csrf)->status === 409, 'Segundo rascunho não deve sobrescrever a página.');
+$mismatchedUpdate = $auth->handle('PUT', $createSlug, [], $origin, array_replace($create, [
+    'title' => 'Outro título', 'base_version' => $created->body['data']['base_version'],
+]), $csrf);
+check($mismatchedUpdate->status === 422 && $mismatchedUpdate->body['error']['code'] === 'page_title_mismatch',
+    'Uma edição não deve trocar o título para outro identificador.');
 $createdPage = $auth->handle('GET', $createSlug, [], $origin);
 check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], '<strong>Primeiro conteúdo</strong>'), 'Artigo salvo deve aparecer na leitura.');
 
@@ -881,7 +895,7 @@ foreach ([$templatePage => true, '/v1/pages/Pessoa-Sem-Foto' => false] as $addre
         && !str_contains($html, '/i/Sample'),
         'A prévia deve usar uma foto com o nome da página ou exibir a imagem padrão.');
 }
-$created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo', 'base_version' => ''], $csrf);
+$created = $auth->handle('PUT', $templatePage, [], $origin, $draft + ['title' => 'Modelo Estruturado', 'base_version' => ''], $csrf);
 check($created->status === 200, 'A página deve aceitar templates de tipos diferentes.');
 $article = $auth->handle('GET', $templatePage, [], $origin)->body['data'];
 check(str_contains($article['html'], '015') && str_contains($article['html'], 'Descontinuada')
@@ -894,11 +908,11 @@ check($templateEditor['source'] === $draft['source']
     && array_column($templateEditor['templates'][1]['meta']['positions'], 'title') === ['Cargo B da [[EspéciAlidade Teste]] e [[Entidade ausente|Entidade]]', 'Cargo A'],
     'O editor deve receber o texto original e os templates na ordem definida.');
 $duplicate = $auth->handle('PUT', $templatePage, [], $origin,
-    ['title' => 'Modelo', 'source' => $draft['source'], 'base_version' => $templateEditor['base_version'],
+    ['title' => 'Modelo Estruturado', 'source' => $draft['source'], 'base_version' => $templateEditor['base_version'],
         'templates' => [$honorTemplate, $honorTemplate]], $csrf);
 check($duplicate->status === 422, 'A API deve rejeitar dois cards do mesmo tipo.');
 $removed = $auth->handle('PUT', $templatePage, [], $origin, [
-    'title' => 'Modelo', 'source' => $draft['source'], 'templates' => [],
+    'title' => 'Modelo Estruturado', 'source' => $draft['source'], 'templates' => [],
     'base_version' => $templateEditor['base_version'],
 ], $csrf);
 check($removed->status === 200 && $removed->body['data']['revision'] === 2, 'Remover somente os templates deve gerar revisão.');
