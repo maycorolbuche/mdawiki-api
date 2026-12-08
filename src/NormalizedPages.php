@@ -188,6 +188,39 @@ final class NormalizedPages
         return $this->page($canonical, true);
     }
 
+    private function renamePage(array $page, string $slug, string $identifier, array $user, string $now): array
+    {
+        $conflict = new HttpError(409, 'page_name_taken', 'Já existe uma página com esse nome.');
+        if (NormalizedPageRepository::lookup($this->db, $slug) !== null) {
+            throw $conflict;
+        }
+        try {
+            $this->db->run('UPDATE pages SET identifier = ?, slug = ? WHERE id = ?',
+                [$identifier, $slug, $page['id']]);
+        } catch (\PDOException $error) {
+            if ((int) ($error->errorInfo[1] ?? 0) !== 1062) throw $error;
+            throw $conflict;
+        }
+
+        $oldTitle = str_replace(['-', '_'], ' ', $page['slug']);
+        $this->db->run("INSERT INTO pages
+            (identifier, slug, title, kind, source, rendered_html, plain_text, is_searchable, view_count,
+             created_by, updated_by, created_at, updated_at, rebuilt_at)
+            VALUES (?, ?, ?, 'article', '', '', '', ?, 0, ?, ?, ?, ?, ?)",
+            [$page['identifier'], $page['slug'], $oldTitle, $page['is_searchable'],
+             $user['ID'], $user['ID'], $now, $now, $now]);
+        $redirectId = (int) $this->db->pdo->lastInsertId();
+        $this->db->run('INSERT INTO page_redirects (page_id, target_page_id, position) VALUES (?, ?, 1)',
+            [$redirectId, $page['id']]);
+        $this->db->run("INSERT INTO page_revisions
+            (page_id, revision_number, slug, title, source, rendered_html, category_ids, templates, redirect_target_id,
+             is_searchable, access_level_id, created_by, is_expired, created_at)
+            VALUES (?, 1, ?, ?, '', '', '[]', '[]', ?, ?, 1, ?, 0, ?)",
+            [$redirectId, $page['slug'], $oldTitle, $page['id'], $page['is_searchable'], $user['ID'], $now]);
+
+        return array_replace($page, ['slug' => $slug, 'identifier' => $identifier]);
+    }
+
     private function assertMarkdownFormat(array $body): void
     {
         if (array_key_exists('format', $body) && $body['format'] !== 'markdown') {
@@ -271,12 +304,22 @@ final class NormalizedPages
             }
             $now = date('Y-m-d H:i:s');
             $new = $page === null;
+            $renamed = false;
             if ($new || (!$rebuild && $title !== $page['title'])) {
                 [$titleSlug, $titleIdentifier] = $this->titleAddress($title);
                 [, $identifier] = $new ? $this->newPageAddress($slug) : [$page['slug'], $page['identifier']];
                 if ($titleIdentifier !== $identifier) {
-                    throw new HttpError(422, 'page_title_mismatch', 'O título informado corresponde a outro endereço.',
-                        ['slug' => $titleSlug]);
+                    if ($new) {
+                        throw new HttpError(422, 'page_title_mismatch', 'O título informado corresponde a outro endereço.',
+                            ['slug' => $titleSlug]);
+                    }
+                    if ($restore !== null) {
+                        // A revision from before a rename can restore content without moving the page back.
+                        $title = $page['title'];
+                    } else {
+                        $page = $this->renamePage($page, $titleSlug, $titleIdentifier, $user, $now);
+                        $renamed = true;
+                    }
                 }
             }
             $page ??= $this->insertPage($slug, $user, $now);
@@ -358,9 +401,9 @@ final class NormalizedPages
             }
             $this->db->run('UPDATE pages SET rendered_html = ?, plain_text = ?, rebuilt_at = ? WHERE id = ?',
                 [$rendered['html'], $rendered['text'], $now, $page['id']]);
-            if ($new) $relations->resolveMissing((int) $page['id'], $page['identifier']);
+            if ($new || $renamed) $relations->resolveMissing((int) $page['id'], $page['identifier']);
             $relations->replace((int) $page['id'], $rendered, $categoryIds);
-            if ($page['rendered_html'] !== $rendered['html']) {
+            if ($renamed || $page['rendered_html'] !== $rendered['html']) {
                 $this->db->run('INSERT INTO page_rebuild_queue (page_id)
                     SELECT DISTINCT page_id FROM page_includes WHERE target_page_id = ? AND page_id <> ?
                     ON DUPLICATE KEY UPDATE queued_at = CURRENT_TIMESTAMP', [$page['id'], $page['id']]);
