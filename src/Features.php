@@ -107,6 +107,9 @@ final class Features
     private function pageAction(string $method,string $slug,string $action,array $query,array $body): array {
         $slug=$this->slug($slug);
         if ($method === 'GET' && $action === 'editor') {
+            if (array_key_exists('title', $query)) {
+                return $this->normalizedPages()->editorDestination($slug, $query['title']);
+            }
             $editor = $this->normalizedPages()->editor($slug);
             $ai = new PageAi($this->config['ai'] ?? []);
             $editor['ai_available'] = $ai->configured() && empty($editor['media'])
