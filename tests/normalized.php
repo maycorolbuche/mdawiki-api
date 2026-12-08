@@ -235,6 +235,12 @@ $features = new MDAWiki\Features(new MDAWiki\Database($db), $session, $authConfi
     });
 $auth = new MDAWiki\Application(static fn () => $normalized, $authConfig, static fn () => $features);
 $origin = 'http://localhost:5173';
+$statisticsRoute = '/v1/admin/statistics';
+check($auth->handle('GET', $statisticsRoute, [], $origin)->status === 401,
+    'Estatísticas exigem sessão autenticada.');
+check($auth->handle('GET', '/v1/statistics', [], $origin)->status === 404
+    && !array_key_exists('statistics', $auth->handle('GET', '/v1/home', [], $origin)->body['data']),
+    'Os contadores não devem aparecer nos endpoints públicos.');
 $publicUser = $auth->handle('GET', '/v1/public-users/' . $publicId, [], $origin);
 check($publicUser->status === 200 && str_contains($publicUser->body['data']['photo'], '/media/users/')
     && array_keys($publicUser->body['data']) === ['name', 'display_name', 'birth_date', 'city', 'state_code', 'club',
@@ -694,7 +700,12 @@ check($auth->handle('GET', $missingPagesRoute, [], $origin)->status === 403,
     'O catálogo administrativo de páginas inexistentes exige acesso de administrador.');
 $destinationId = (int) $db->query("SELECT id FROM pages WHERE identifier = 'destino-ausente'")->fetchColumn();
 check($auth->handle('GET', $adminRoute, [], $origin)->status === 403, 'Admin pages must reject non-admin accounts.');
+check($auth->handle('GET', $statisticsRoute, [], $origin)->status === 403,
+    'Contas comuns não podem consultar os contadores.');
 $db->prepare("UPDATE users SET role = 'admin' WHERE id = ?")->execute([$secondLogin->body['data']['user']['ID']]);
+$adminStatistics = $auth->handle('GET', $statisticsRoute, [], $origin);
+check($adminStatistics->status === 200 && $adminStatistics->body['data'] === $normalized->statistics(),
+    'Administradores devem receber os contadores.');
 $adminPages = $auth->handle('GET', $adminRoute, ['q' => 'Destino Ausente', 'content' => 'yes'], $origin);
 check($adminPages->status === 200 && (int) $adminPages->body['data']['items'][0]['characters'] === 13,
     'Administrative page search must count Unicode characters.');
