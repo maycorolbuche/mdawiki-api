@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
 
             subprocess.run(["php", "-r", """
                 $db = new PDO('mysql:host=127.0.0.1;dbname=mdawiki_test;charset=utf8mb4', 'root', 'test');
-                foreach (['001_database.sql', '002_drop_pages_legacy_identifier.sql', '005_rename_page_media_to_page_images.sql'] as $file) {
+                foreach (['001_database.sql', '002_drop_pages_legacy_identifier.sql', '005_rename_page_media_to_page_images.sql', '018_user_club_type.sql'] as $file) {
                     $db->exec(file_get_contents('migrations/' . $file));
                 }
                 $plus = file_get_contents('migrations/017_plus.sql');
@@ -112,6 +112,13 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             assert list(cookies)[0].value != old_cookie, "Session fixation prevention"
             csrf = data["data"]["csrf_token"]
             assert request("/v1/profile")[2]["data"]["EMAIL"] == "admin@example.test"
+            for club_type in ("pathfinders", "adventurers"):
+                status, _, profile = request("/v1/profile", "PUT", {"TIPO_CLUBE": club_type}, csrf)
+                assert status == 200 and profile["data"]["TIPO_CLUBE"] == club_type, profile
+                public = request("/v1/public-users/" + "a" * 32)[2]["data"]
+                assert public["club_type"] == club_type, public
+            assert request("/v1/profile", "PUT", {"TIPO_CLUBE": "invalid"}, csrf)[0] == 422
+            assert request("/v1/profile", "PUT", {"TIPO_CLUBE": ""}, csrf)[2]["data"]["TIPO_CLUBE"] is None
             subprocess.run(["php", "-r", """
                 $db = new PDO('mysql:host=127.0.0.1;dbname=mdawiki_test;charset=utf8mb4', 'root', 'test');
                 $docs = file_get_contents('docs/plus.md');
