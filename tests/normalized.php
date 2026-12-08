@@ -239,6 +239,33 @@ $publicUser = $auth->handle('GET', '/v1/public-users/' . $publicId, [], $origin)
 check($publicUser->status === 200 && str_contains($publicUser->body['data']['photo'], '/media/users/')
     && array_keys($publicUser->body['data']) === ['name', 'display_name', 'birth_date', 'city', 'state_code', 'club',
         'association', 'club_type', 'biography', 'photo', 'edited_pages', 'next_edits_offset'], 'Perfil público expôs campos privados ou perdeu o avatar.');
+$db->exec(file_get_contents(__DIR__ . '/../migrations/017_plus.sql'));
+$db->exec("INSERT INTO plus_orders (id, user_id, plan_id, duration_months,
+    amount_cents, currency, status, source, created_at, approved_at)
+SELECT grants.id, 100, plans.id, plans.duration_months,
+    0, plans.currency, 'approved', 'manual', grants.approved_at, grants.approved_at
+FROM plus_plans plans
+CROSS JOIN (
+    SELECT 1 AS id, '2026-12-01 00:00:00' AS approved_at UNION ALL
+    SELECT 2, '2026-12-02 00:00:00' UNION ALL
+    SELECT 3, '2026-12-03 00:00:00' UNION ALL
+    SELECT 4, '2026-12-04 00:00:00'
+) grants
+WHERE plans.code = IF(grants.id = 2, 'plus-12m', 'plus-3m');
+INSERT INTO plus_periods VALUES
+    (1, 100, '2026-12-01 00:00:00', '2027-03-01 00:00:00', NULL),
+    (2, 100, '2027-03-01 00:00:00', '2028-03-01 00:00:00', NULL),
+    (3, 100, '2028-03-01 00:00:00', '2028-06-01 00:00:00', '2026-12-05 00:00:00'),
+    (4, 100, '2028-06-01 00:00:00', '2028-09-01 00:00:00', NULL);");
+$plus = new MDAWiki\Plus(new MDAWiki\Database($db));
+$plusActive = $plus->status(100, new DateTimeImmutable('2027-03-01T00:00:00Z'));
+check($plusActive['active'] && $plusActive['expires_at'] === '2028-03-01T00:00:00+00:00',
+    'Plus deve manter a cobertura na fronteira da renovação e excluir períodos revogados.');
+$plusExpired = $plus->status(100, new DateTimeImmutable('2028-03-01T00:00:00Z'));
+check(!$plusExpired['active'] && $plusExpired['refresh_after_seconds'] === 92 * 86400,
+    'Plus deve expirar no final da cobertura e informar a próxima ativação.');
+check(!$plus->status(101, new DateTimeImmutable('2027-03-01T00:00:00Z'))['active'],
+    'Conta sem contratação recebeu Plus.');
 $initial = $auth->handle('GET', '/v1/auth/session', [], $origin);
 $credentials = ['email' => 'migrated@example.test', 'password' => 'legacy-password'];
 check($auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, 'wrong')->status === 403, 'Login ignorou CSRF.');

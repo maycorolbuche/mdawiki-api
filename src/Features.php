@@ -88,7 +88,8 @@ final class Features
                 $method==='PUT' && preg_match('~^/v1/pages/([^/]+)$~D',$path,$m)===1 => $this->normalizedPages()->save($this->slug(rawurldecode($m[1])), $body),
                 default => throw new HttpError(404,'route_not_found','Rota não encontrada.'),
             };
-            return new Response(200,['data'=>$data]);
+            $headers = str_starts_with($path, '/v1/auth/') ? ['Cache-Control' => 'private, no-store'] : [];
+            return new Response(200, ['data' => $data], $headers);
         } catch (HttpError $e) { return new Response($e->status,['error'=>['code'=>$e->errorCode,'message'=>$e->getMessage()] + $e->context]); }
     }
     private function slug(string $slug): string {

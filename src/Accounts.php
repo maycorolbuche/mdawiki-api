@@ -113,7 +113,15 @@ final class Accounts
         return $user;
     }
 
-    public function session(): array { $u = $this->current(); return ['user'=>$u ? $this->profile($u) : null, 'csrf_token'=>$this->session->data['csrf']]; }
+    public function session(): array
+    {
+        $user = $this->current();
+        return [
+            'user' => $user ? $this->profile($user) : null,
+            'csrf_token' => $this->session->data['csrf'],
+            'plus' => $user ? (new Plus($this->db))->status((int) $user['ID']) : null,
+        ];
+    }
     public function login(array $body): array {
         $email = $this->email($body['email'] ?? null);
         $password = $body['password'] ?? '';
