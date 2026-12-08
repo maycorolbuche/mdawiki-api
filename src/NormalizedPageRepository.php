@@ -300,7 +300,6 @@ final class NormalizedPageRepository implements PageRepository
         $withContent = " AND p.source REGEXP '[^[:space:]]'";
         $levels = [$this->maxLevel];
         $result = [
-            'statistics' => $this->statistics(),
             'random' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' AND NOT EXISTS (SELECT 1 FROM page_redirects r WHERE r.page_id = p.id) ORDER BY RAND() LIMIT 3', $levels)),
             'recent' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' ORDER BY updated_at DESC, p.id LIMIT 10', $levels)),
             'popular' => array_map($this->homeCard(...), $this->db->rows($sql . $withContent . ' ORDER BY p.view_count DESC, p.id LIMIT 10', $levels)),
