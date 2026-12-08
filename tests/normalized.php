@@ -501,10 +501,10 @@ check($auth->handle('GET', $createSlug . '/editor', [], $origin)->body['data']['
     'Artigo e revisão devem guardar links Markdown, preservando os exemplos em código.');
 check($auth->handle('PUT', $createSlug, [], $origin, $create, $csrf)->status === 409, 'Segundo rascunho não deve sobrescrever a página.');
 $mismatchedUpdate = $auth->handle('PUT', $createSlug, [], $origin, array_replace($create, [
-    'title' => 'Outro título', 'base_version' => $created->body['data']['base_version'],
+    'title' => 'EspéciAlidade Teste', 'base_version' => $created->body['data']['base_version'],
 ]), $csrf);
-check($mismatchedUpdate->status === 422 && $mismatchedUpdate->body['error']['code'] === 'page_title_mismatch',
-    'Uma edição não deve trocar o título para outro identificador.');
+check($mismatchedUpdate->status === 409 && $mismatchedUpdate->body['error']['code'] === 'page_name_taken',
+    'Uma edição não deve ocupar o identificador de outra página.');
 $createdPage = $auth->handle('GET', $createSlug, [], $origin);
 check($createdPage->status === 200 && str_contains($createdPage->body['data']['html'], '<strong>Primeiro conteúdo</strong>'), 'Artigo salvo deve aparecer na leitura.');
 
@@ -1020,3 +1020,38 @@ $db->prepare('UPDATE pages SET rendered_html = ? WHERE id = ?')->execute(['<p>HT
 check(str_contains($onDemand->find('Piloto-Markdown')['html'], 'HTML recente')
     && $db->query($revisionCount)->fetchColumn() === $beforeRefresh,
     'Um rebuild recente deve ser reaproveitado e a leitura não deve criar revisão.');
+
+$oldRenamePath = '/v1/pages/Artigo-Para-Renomear';
+$renameDraft = ['title' => 'Artigo Para Renomear', 'source' => 'Texto que acompanha a página.', 'base_version' => ''];
+$originalRename = $auth->handle('PUT', $oldRenamePath, [], $origin, $renameDraft, $csrf);
+check($originalRename->status === 200, 'Criar página para o teste de renomeação.');
+$originalId = $db->query("SELECT id FROM pages WHERE identifier = 'artigo-para-renomear'")->fetchColumn();
+$sameAddress = $auth->handle('PUT', $oldRenamePath, [], $origin, array_replace($renameDraft, [
+    'title' => 'Artígo-para-renomear', 'base_version' => $originalRename->body['data']['base_version'],
+]), $csrf);
+check($sameAddress->status === 200 && $sameAddress->body['data']['slug'] === 'Artigo-Para-Renomear',
+    'Alterar apenas o título deve manter o endereço.');
+$renameBody = array_replace($renameDraft, [
+    'title' => 'Artigo Renomeado Téste', 'base_version' => $sameAddress->body['data']['base_version'],
+]);
+$invalidRename = $auth->handle('PUT', $oldRenamePath, [], $origin, array_replace($renameBody, ['source' => null]), $csrf);
+$newRenamePath = '/v1/pages/' . rawurlencode('Artigo-Renomeado-Téste');
+check($invalidRename->status === 422 && $auth->handle('GET', $newRenamePath, [], $origin)->status === 404
+    && empty($auth->handle('GET', $oldRenamePath, [], $origin)->body['data']['redirect_slug']),
+    'Falha na gravação deve reverter a mudança de endereço e o redirect.');
+$renamed = $auth->handle('PUT', $oldRenamePath, [], $origin, $renameBody, $csrf);
+check($renamed->status === 200 && $renamed->body['data']['slug'] === 'Artigo-Renomeado-Téste',
+    'Salvar deve abrir a página no endereço novo.');
+check($db->query("SELECT id FROM pages WHERE identifier = 'artigo-renomeado-teste'")->fetchColumn() === $originalId
+    && $auth->handle('GET', $oldRenamePath, [], $origin)->body['data']['redirect_slug'] === 'Artigo-Renomeado-Téste'
+    && count($auth->handle('GET', $newRenamePath . '/history', [], $origin)->body['data']['revisions']) === 3,
+    'O endereço antigo deve redirecionar, e a página deve manter o ID e as revisões.');
+$includeRename = $auth->handle('POST', $newRenamePath . '/preview', [], $origin, [
+    'source' => '::incluir[/Artigo-Para-Renomear]',
+], $csrf);
+check($includeRename->status === 422, 'Incluir o próprio artigo pelo endereço antigo também é um ciclo.');
+$restoredRename = $auth->handle('POST', $newRenamePath . '/restore', [], $origin, [
+    'revision' => 1, 'base_version' => $renamed->body['data']['base_version'],
+], $csrf);
+check($restoredRename->status === 200 && $restoredRename->body['data']['slug'] === 'Artigo-Renomeado-Téste',
+    'Restaurar uma revisão anterior deve preservar o endereço atual.');
