@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             csrf = data["data"]["csrf_token"]
             status, headers, data = request("/v1/auth/login", "POST", {"email": "admin@example.test", "password": "old-password"}, csrf)
             assert status == 200, data
-            assert data["data"]["plus"] == {"active": False, "expires_at": None, "refresh_after_seconds": None}
+            assert data["data"]["plus"] == {"active": True, "expires_at": None, "refresh_after_seconds": None}
             assert headers["Cache-Control"] == "private, no-store"
             assert list(cookies)[0].value != old_cookie, "Session fixation prevention"
             csrf = data["data"]["csrf_token"]
@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                 status, _, profile = request("/v1/profile", "PUT", {"TIPO_CLUBE": club_type}, csrf)
                 assert status == 200 and profile["data"]["TIPO_CLUBE"] == club_type, profile
                 public = request("/v1/public-users/" + "a" * 32)[2]["data"]
-                assert public["club_type"] == club_type and public["plus_active"] is False, public
+                assert public["club_type"] == club_type and public["plus_active"] is True, public
             assert request("/v1/profile", "PUT", {"TIPO_CLUBE": "invalid"}, csrf)[0] == 422
             assert request("/v1/profile", "PUT", {"TIPO_CLUBE": ""}, csrf)[2]["data"]["TIPO_CLUBE"] is None
             subprocess.run(["php", "-r", """

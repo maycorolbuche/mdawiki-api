@@ -17,22 +17,30 @@ final class Plus
         foreach (array_chunk(array_values(array_unique(array_filter($userIds))), 500) as $ids) {
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $rows = $this->db->rows(
-                "SELECT DISTINCT periods.user_id
-                 FROM plus_periods periods
-                 JOIN plus_orders orders ON orders.user_id = periods.user_id AND orders.id = periods.order_id
-                 JOIN users ON users.id = periods.user_id AND users.is_active = 1
-                 WHERE periods.user_id IN ($placeholders) AND periods.revoked_at IS NULL
-                   AND periods.starts_at <= ? AND periods.ends_at > ?
-                   AND orders.status = 'approved' AND orders.approved_at <= ?",
+                "SELECT u.id
+                 FROM users u
+                 WHERE u.id IN ($placeholders) AND u.is_active = 1
+                   AND (u.role = 'admin' OR EXISTS (
+                       SELECT 1 FROM plus_periods periods
+                       JOIN plus_orders orders ON orders.user_id = periods.user_id AND orders.id = periods.order_id
+                       WHERE periods.user_id = u.id AND periods.revoked_at IS NULL
+                         AND periods.starts_at <= ? AND periods.ends_at > ?
+                         AND orders.status = 'approved' AND orders.approved_at <= ?
+                   ))",
                 [...$ids, $now, $now, $now],
             );
-            foreach ($rows as $row) $active[(int) $row['user_id']] = true;
+            foreach ($rows as $row) $active[(int) $row['id']] = true;
         }
         return $active;
     }
 
     public function status(int $userId, ?DateTimeImmutable $now = null): array
     {
+        $isAdmin = $this->db->one("SELECT id FROM users WHERE id = ? AND role = 'admin' AND is_active = 1", [$userId]);
+        if ($isAdmin) {
+            return ['active' => true, 'expires_at' => null, 'refresh_after_seconds' => null];
+        }
+
         $utc = new DateTimeZone('UTC');
         $now = ($now ?? new DateTimeImmutable())->setTimezone($utc);
         $timestamp = $now->format('Y-m-d H:i:s');
