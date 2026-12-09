@@ -74,7 +74,7 @@ final class PageRelations
         $this->db->run('DELETE FROM page_missing_links WHERE href = ?', [$href]);
     }
 
-    private static function missingHref(string $slug): ?string
+    public static function missingHref(string $slug): ?string
     {
         if (str_contains($slug, '\\') || preg_match('~[/\x00-\x1f\x7f?#]|^(?:page@|imagem@)~iu', $slug)) return null;
         try {

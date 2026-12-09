@@ -324,16 +324,30 @@ final class MarkdownRenderer
         }
     }
 
+    private function isWikiHost(string $host): bool
+    {
+        return in_array(strtolower($host), [
+            'mda.wiki.br', 'www.mda.wiki.br', strtolower((string) parse_url($this->config['frontend_url'], PHP_URL_HOST)),
+        ], true);
+    }
+
+    public function unlinkMissing(string $source, string $href): string
+    {
+        return MarkdownSyntax::unlink($source, function (string $destination) use ($href): bool {
+            $parts = parse_url(html_entity_decode($destination, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($parts === false || (isset($parts['host']) && !$this->isWikiHost($parts['host']))
+                || (isset($parts['scheme']) && !in_array(strtolower($parts['scheme']), ['http', 'https'], true))) return false;
+            $path = rawurldecode(trim($parts['path'] ?? '', '/'));
+            return $path !== '' && PageRelations::missingHref($path) === $href;
+        });
+    }
+
     private function link(DOMElement $link, string $slug, array &$meta): void
     {
         $href = $link->getAttribute('href');
         $parts = parse_url($href);
         if ($parts === false) return;
-        if (isset($parts['host']) && !in_array(
-            strtolower($parts['host']),
-            ['mda.wiki.br', 'www.mda.wiki.br', strtolower((string) parse_url($this->config['frontend_url'], PHP_URL_HOST))],
-            true
-        )) {
+        if (isset($parts['host']) && !$this->isWikiHost($parts['host'])) {
             if (in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)) {
                 $meta['external_links'][] = ['url' => $href, 'title' => $link->textContent];
             }
