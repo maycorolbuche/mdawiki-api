@@ -267,13 +267,16 @@ final class NormalizedPages
                 SELECT 1 FROM page_missing_links m WHERE m.page_id = p.id AND m.href = ?
             ) ORDER BY p.id FOR UPDATE', [$href]);
             $changed = 0;
+            $templateStore = new PageTemplates($this->db);
             foreach ($rows as $page) {
                 $original = $page['source'] ?? '';
                 $source = $this->renderer->unlinkMissing($original, $href);
-                if ($source === $original) continue;
+                $templates = $templateStore->load((int) $page['id']);
+                $updatedTemplates = PageTemplates::unlinkPositionTitles($templates, $href);
+                if ($source === $original && $updatedTemplates === $templates) continue;
                 $this->write($page['slug'], [
                     'title' => $page['title'], 'source' => $source, 'base_version' => $this->version($page),
-                ], null, false, $admin);
+                ], null, false, $admin, editedTemplates: PageTemplates::validate($updatedTemplates, stored: true));
                 $changed++;
             }
             // An article can inherit references from an inclusion. Refresh those after saving the sources.
@@ -291,7 +294,7 @@ final class NormalizedPages
         }
     }
 
-    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, ?string $staleBefore = null): array
+    private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, ?string $staleBefore = null, ?array $editedTemplates = null): array
     {
         $pdo = $this->db->pdo;
         $ownsTransaction = !$pdo->inTransaction();
@@ -381,7 +384,7 @@ final class NormalizedPages
             }
             $templateStore = new PageTemplates($this->db);
             $currentTemplates = $templateStore->load((int) $page['id']);
-            $templates = $currentTemplates;
+            $templates = $editedTemplates ?? $currentTemplates;
             if ($restore !== null) {
                 $templates = $body['templates'] === null ? []
                     : PageTemplates::validate(json_decode($body['templates'], true, flags: JSON_THROW_ON_ERROR), stored: true);

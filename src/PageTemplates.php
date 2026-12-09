@@ -135,6 +135,30 @@ final class PageTemplates
         throw new HttpError(422, 'invalid_page_templates', 'Confira os campos dos templates. Use apenas um template de cada tipo e datas no formato AAAA, AAAA-MM ou AAAA-MM-DD.');
     }
 
+    public static function unlinkPositionTitles(array $templates, string $href): array
+    {
+        foreach ($templates as &$template) {
+            if ($template['template'] !== 'person') continue;
+            foreach ($template['meta']['positions'] as &$position) {
+                $position['title'] = preg_replace_callback(
+                    '~\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]~u',
+                    static function (array $link) use ($href): string {
+                        try {
+                            [$slug] = PageSlugs::fromTitle(trim($link[1]), '');
+                        } catch (\RuntimeException) {
+                            return $link[0];
+                        }
+                        return PageRelations::missingHref($slug) === $href ? ($link[2] ?? $link[1]) : $link[0];
+                    },
+                    $position['title']
+                );
+            }
+            unset($position);
+        }
+        unset($template);
+        return $templates;
+    }
+
     public static function renderPerson(array $meta, string $slug, callable $image, callable $link): string
     {
         $html = '<div class="biography border rounded p-2">';
