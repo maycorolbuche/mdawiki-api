@@ -63,7 +63,7 @@ final class Accounts
         return $user;
     }
     public function profile(array $user): array {
-        $fields = ['ID','NOME','APELIDO','EMAIL','DATA_NASC','CIDADE','ESTADO','CLUBE','ASSOCIACAO','TIPO_CLUBE','BIOGRAFIA','NIVEL','role','ATIVO','DT_CADASTRO','DT_ALTERACAO'];
+        $fields = ['ID','PUBLIC_ID','NOME','APELIDO','EMAIL','DATA_NASC','CIDADE','ESTADO','CLUBE','ASSOCIACAO','TIPO_CLUBE','BIOGRAFIA','NIVEL','role','ATIVO','DT_CADASTRO','DT_ALTERACAO'];
         $data = array_intersect_key($user, array_flip($fields));
         $data['photo'] = self::photoUrl($user,$this->config);
         return $data;
