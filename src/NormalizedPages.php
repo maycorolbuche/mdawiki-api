@@ -89,7 +89,7 @@ final class NormalizedPages
             return ['html' => $this->renderer->previewHtml($row['rendered_html'] ?? '')];
         }
         $rows = $this->db->rows('SELECT r.revision_number AS id, r.title, COALESCE(r.source, \'\') AS source,
-            r.category_ids, r.templates, target.slug AS redirect_slug, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
+            r.category_ids, r.templates, u.id AS author_id, target.slug AS redirect_slug, r.created_at, COALESCE(NULLIF(u.display_name, \'\'), u.name) AS author, u.avatar_filename AS FOTO, CASE WHEN u.is_active = 1 THEN u.public_id END AS author_profile_id
             FROM page_revisions r LEFT JOIN users u ON u.id = r.created_by
             LEFT JOIN pages target ON target.id = r.redirect_target_id
             WHERE r.page_id = ? AND r.revision_number < ? AND COALESCE(r.access_level_id, 1) <= ?
@@ -110,7 +110,9 @@ final class NormalizedPages
                 FROM pages WHERE id IN ($placeholders)", $chunk);
             $categoryNames += array_column($names, null, 'id');
         }
-        $revisions = array_map(function (array $row) use ($categoryNames): array {
+        $activeAuthors = (new Plus($this->db))->activeUsers(array_column($visibleRows, 'author_id'));
+        $revisions = array_map(function (array $row) use ($categoryNames, $activeAuthors): array {
+            $row['author_plus_active'] = isset($activeAuthors[(int) $row['author_id']]);
             $row['author_photo'] = $this->accounts->profile($row)['photo'];
             $categories = [];
             foreach ($row['category_ids'] ?? [] as $id) {
@@ -119,7 +121,7 @@ final class NormalizedPages
             }
             $row['categories'] = array_values($categories);
             $row['templates'] = $row['templates'] === null ? [] : json_decode($row['templates'], true, flags: JSON_THROW_ON_ERROR);
-            unset($row['FOTO'], $row['category_ids']);
+            unset($row['FOTO'], $row['category_ids'], $row['author_id']);
             return $row;
         }, $visibleRows);
         return ['title' => $page['title'], 'revisions' => $revisions,
