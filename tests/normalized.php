@@ -1070,3 +1070,38 @@ check($renamedBack->status === 200 && $renamedBack->body['data']['slug'] === 'Ar
     && $db->query("SELECT id FROM pages WHERE identifier = 'artigo-para-renomear'")->fetchColumn() === $originalId
     && $auth->handle('GET', $newRenamePath, [], $origin)->status === 404,
     'Deve ser possível voltar ao nome anterior sem criar um redirecionamento.');
+
+$unlinkHref = '/alvo-removivel';
+$sourceA = '[Alvo](/alvo-removivel) e [**Outra legenda**](</Álvo-Removível/#seção> "título").'
+    . "\n\n" . '`[Código](/alvo-removivel)` e [Externo](https://example.org/alvo-removivel).'
+    . "\n\n> ```md\n> [Exemplo](/alvo-removivel)\n> ```";
+$sourceB = '[Segunda página](/alvo-removivel/) e [Outro link](/outro-destino).';
+foreach (['Origem-Remocao-A' => $sourceA, 'Origem-Remocao-B' => $sourceB] as $slug => $source) {
+    check($auth->handle('PUT', '/v1/pages/' . $slug, [], $origin,
+        ['title' => $slug, 'source' => $source, 'base_version' => ''], $csrf)->status === 200, 'Criar origens para a remoção.');
+}
+check($auth->handle('POST', $missingPagesRoute, [], $origin, ['href' => $unlinkHref], 'invalid')->status === 403,
+    'A remoção das referências deve exigir CSRF.');
+$unlink = $auth->handle('POST', $missingPagesRoute, [], $origin, ['href' => $unlinkHref], $csrf);
+check($unlink->status === 200 && $unlink->body['data']['updated_pages'] === 2, 'Remover referências das duas páginas.');
+$editorA = $auth->handle('GET', '/v1/pages/Origem-Remocao-A/editor', [], $origin)->body['data'];
+$editorB = $auth->handle('GET', '/v1/pages/Origem-Remocao-B/editor', [], $origin)->body['data'];
+check($editorA['source'] === substr_replace($sourceA, 'Alvo e **Outra legenda**.', 0, strpos($sourceA, "\n"))
+    && $editorB['source'] === 'Segunda página e [Outro link](/outro-destino).',
+    'Preservar os rótulos, a formatação, os exemplos de código e links para outros destinos.');
+$unlinkHistory = $auth->handle('GET', '/v1/pages/Origem-Remocao-A/history', [], $origin)->body['data']['revisions'];
+check(count($unlinkHistory) === 2 && $unlinkHistory[1]['source'] === $sourceA,
+    'Criar uma revisão e preservar o texto anterior no histórico.');
+check((int) $db->query("SELECT COUNT(*) FROM page_missing_links WHERE href = '/alvo-removivel'")->fetchColumn() === 0,
+    'A regeneração dos vínculos deve remover o endereço do índice.');
+
+$unsupported = "[Referência][destino]\n\n[destino]: /alvo-com-referencia";
+$ordinary = '[Link direto](/alvo-com-referencia)';
+foreach (['Origem-Link-Direto' => $ordinary, 'Origem-Link-Referencia' => $unsupported] as $slug => $source) {
+    check($auth->handle('PUT', '/v1/pages/' . $slug, [], $origin,
+        ['title' => $slug, 'source' => $source, 'base_version' => ''], $csrf)->status === 200, 'Criar origens para testar reversão.');
+}
+$unsupportedResult = $auth->handle('POST', $missingPagesRoute, [], $origin, ['href' => '/alvo-com-referencia'], $csrf);
+check($unsupportedResult->status === 422 && $unsupportedResult->body['error']['code'] === 'unsupported_links'
+    && $auth->handle('GET', '/v1/pages/Origem-Link-Direto/editor', [], $origin)->body['data']['source'] === $ordinary,
+    'Quando houver referências em outro formato, a operação deve reverter todas as edições.');

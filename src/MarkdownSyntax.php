@@ -3,6 +3,12 @@ declare(strict_types=1);
 
 namespace MDAWiki;
 
+use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
+use League\CommonMark\Extension\CommonMark\Node\Block\HtmlBlock;
+use League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
+use League\CommonMark\GithubFlavoredMarkdownConverter;
+use League\CommonMark\Parser\MarkdownParser;
+
 final class MarkdownSyntax
 {
     /** Applies a line transformation outside fenced code, including nested fences. */
@@ -45,6 +51,40 @@ REGEX,
                 $line
             );
         });
+    }
+
+    /** Unwrap inline links, keeping the original Markdown label. */
+    public static function unlink(string $source, callable $matches): string
+    {
+        if (!str_contains($source, '](')) return $source;
+        $autoload = dirname(__DIR__) . '/vendor/autoload.php';
+        require_once $autoload;
+        $converter = new GithubFlavoredMarkdownConverter();
+        $document = (new MarkdownParser($converter->getEnvironment()))->parse($source);
+        $walker = $document->walker();
+        $protectedLines = [];
+        while ($event = $walker->next()) {
+            $node = $event->getNode();
+            if ($event->isEntering() && ($node instanceof FencedCode || $node instanceof IndentedCode || $node instanceof HtmlBlock)) {
+                for ($line = $node->getStartLine(); $line <= $node->getEndLine(); $line++) $protectedLines[$line] = true;
+            }
+        }
+
+        $parts = preg_split('/(\r\n|\n|\r)/', $source, -1, PREG_SPLIT_DELIM_CAPTURE);
+        for ($index = 0; $index < count($parts); $index += 2) {
+            if (isset($protectedLines[intdiv($index, 2) + 1])) continue;
+            $parts[$index] = preg_replace_callback(
+                <<<'REGEX'
+~(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)(*SKIP)(*F)|(?<![!\\])\[(?<label>(?:\\.|[^\[\]\\]|\[(?&label)\])*)\]\(\h*(?:<(?<angled>[^<>]+)>|(?<bare>[^\s<>()]+))(?:\h+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\h*\)~u
+REGEX,
+                static function (array $link) use ($matches): string {
+                    return $matches($link['angled'] ?: $link['bare'])
+                        ? $link['label'] : $link[0];
+                },
+                $parts[$index]
+            ) ?? $parts[$index];
+        }
+        return implode('', $parts);
     }
 
     private static function wikiLink(string $value, callable $resolve): string

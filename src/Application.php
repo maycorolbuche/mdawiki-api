@@ -72,7 +72,7 @@ final class Application
             if ($method !== 'GET' && $origin === '') return new Response(403, ['error'=>['code'=>'origin_required','message'=>'Origem da solicitação ausente.']], $headers);
             try {
                 $dispatch = fn () => (($this->features)())->handle($method, $path, $query, $body, $csrf, $ip);
-                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|disambiguations)$|media$|profile/photo$|pages/|images/)~', $path);
+                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|non-existent-pages|disambiguations)$|media$|profile/photo$|pages/|images/)~', $path);
                 $response = $mediaWrite ? MediaStorage::withWriteLock($this->config['storage_dir'], $dispatch) : $dispatch();
                 return new Response($response->status,$response->body,$headers+$response->headers,$response->rawBody);
             } catch (HttpError $error) {

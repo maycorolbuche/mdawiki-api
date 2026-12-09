@@ -44,9 +44,8 @@ final class Features
                     $files = new AdminFiles($this->db, $this->config, $this->normalizedPages());
                     $data = $method === 'POST' ? $files->removeMissingImage($body) : $files->missingImages($query);
                 } elseif ($path === '/v1/admin/non-existent-pages') {
-                    if ($method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
-                    $data = (new NormalizedPageRepository($this->db, (int) $this->config['public_max_level'],
-                        $this->config['media_public_url']))->adminMissingPages($query);
+                    $data = $method === 'POST' ? $this->normalizedPages()->unlinkMissing($body['href'] ?? null, $user)
+                        : NormalizedPageRepository::forPublicRequests($this->db, $this->config)->adminMissingPages($query);
                 } elseif ($path === '/v1/admin/pages') {
                     $pages = new AdminPages($this->db);
                     $data = $method === 'POST' ? $pages->remove($body) : $pages->list($query);
