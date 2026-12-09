@@ -1080,15 +1080,30 @@ foreach (['Origem-Remocao-A' => $sourceA, 'Origem-Remocao-B' => $sourceB] as $sl
     check($auth->handle('PUT', '/v1/pages/' . $slug, [], $origin,
         ['title' => $slug, 'source' => $source, 'base_version' => ''], $csrf)->status === 200, 'Criar origens para a remoção.');
 }
+$bioPath = '/v1/pages/Biografia-Remocao';
+$bioTitle = 'Diretor de [[Álvo Removível]] e [[Alvo-Removivel|Outra legenda]], em [[Outro destino]]';
+check($auth->handle('PUT', $bioPath, [], $origin, [
+    'title' => 'Biografia Remocao', 'source' => 'Texto da biografia.', 'base_version' => '',
+    'templates' => [['template' => 'person', 'meta' => ['positions' => [
+        ['title' => $bioTitle, 'start_date' => '2001', 'end_date' => '2003'],
+    ]]]],
+], $csrf)->status === 200, 'Criar biografia com referências nos cargos.');
 check($auth->handle('POST', $missingPagesRoute, [], $origin, ['href' => $unlinkHref], 'invalid')->status === 403,
     'A remoção das referências deve exigir CSRF.');
 $unlink = $auth->handle('POST', $missingPagesRoute, [], $origin, ['href' => $unlinkHref], $csrf);
-check($unlink->status === 200 && $unlink->body['data']['updated_pages'] === 2, 'Remover referências das duas páginas.');
+check($unlink->status === 200 && $unlink->body['data']['updated_pages'] === 3, 'Remover referências das duas páginas e da biografia.');
 $editorA = $auth->handle('GET', '/v1/pages/Origem-Remocao-A/editor', [], $origin)->body['data'];
 $editorB = $auth->handle('GET', '/v1/pages/Origem-Remocao-B/editor', [], $origin)->body['data'];
 check($editorA['source'] === substr_replace($sourceA, 'Alvo e **Outra legenda**.', 0, strpos($sourceA, "\n"))
     && $editorB['source'] === 'Segunda página e [Outro link](/outro-destino).',
     'Preservar os rótulos, a formatação, os exemplos de código e links para outros destinos.');
+$bio = $auth->handle('GET', $bioPath . '/editor', [], $origin)->body['data'];
+$bioHistory = $auth->handle('GET', $bioPath . '/history', [], $origin)->body['data']['revisions'];
+$position = $bio['templates'][0]['meta']['positions'][0];
+check($bio['source'] === 'Texto da biografia.' && $position['title'] === 'Diretor de Álvo Removível e Outra legenda, em [[Outro destino]]'
+    && $position['start_date'] === '2001' && $position['end_date'] === '2003'
+    && $bioHistory[1]['templates'][0]['meta']['positions'][0]['title'] === $bioTitle,
+    'Remover os links dos cargos, preservando a legenda, os demais campos e a revisão anterior.');
 $unlinkHistory = $auth->handle('GET', '/v1/pages/Origem-Remocao-A/history', [], $origin)->body['data']['revisions'];
 check(count($unlinkHistory) === 2 && $unlinkHistory[1]['source'] === $sourceA,
     'Criar uma revisão e preservar o texto anterior no histórico.');
