@@ -252,6 +252,45 @@ final class NormalizedPages
         $this->write($slug, [], null, true, ['NIVEL' => PHP_INT_MAX], staleBefore: $cutoff);
     }
 
+    public function unlinkMissing(mixed $href, array $admin): array
+    {
+        if (!is_string($href) || PageRelations::missingHref(substr($href, 1)) !== $href) {
+            throw new HttpError(422, 'invalid_slug', 'Endereço de página inválido.');
+        }
+        $pdo = $this->db->pdo;
+        $pdo->beginTransaction();
+        try {
+            if (NormalizedPageRepository::lookup($this->db, substr($href, 1), true) !== null) {
+                throw new HttpError(409, 'page_exists', 'A página de destino já existe. Atualize a lista.');
+            }
+            $rows = $this->db->rows('SELECT p.* FROM pages p WHERE EXISTS (
+                SELECT 1 FROM page_missing_links m WHERE m.page_id = p.id AND m.href = ?
+            ) ORDER BY p.id FOR UPDATE', [$href]);
+            $changed = 0;
+            foreach ($rows as $page) {
+                $original = $page['source'] ?? '';
+                $source = $this->renderer->unlinkMissing($original, $href);
+                if ($source === $original) continue;
+                $this->write($page['slug'], [
+                    'title' => $page['title'], 'source' => $source, 'base_version' => $this->version($page),
+                ], null, false, $admin);
+                $changed++;
+            }
+            // An article can inherit references from an inclusion. Refresh those after saving the sources.
+            $remaining = $this->db->rows('SELECT DISTINCT p.slug FROM page_missing_links m
+                JOIN pages p ON p.id = m.page_id WHERE m.href = ?', [$href]);
+            foreach ($remaining as $page) $this->rebuildCache($page['slug']);
+            if ($this->db->one('SELECT 1 FROM page_missing_links WHERE href = ? LIMIT 1', [$href])) {
+                throw new HttpError(422, 'unsupported_links', 'Há referências em formatos que precisam ser editados manualmente. Nenhuma alteração foi salva.');
+            }
+            $pdo->commit();
+            return ['updated_pages' => $changed];
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+    }
+
     private function write(string $slug, array $body, ?int $restore, bool $rebuild, array $user, ?string $staleBefore = null): array
     {
         $pdo = $this->db->pdo;
