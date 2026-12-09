@@ -56,7 +56,7 @@ final class Application
         $aiRoute = $method === 'POST' && $path === '/v1/ai/page-suggestion';
         $featureRoute = $featureRoute || $pageActionRoute || $aiRoute
             || ($method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
-            || ($method === 'POST' && in_array($path, ['/v1/profile/password', '/v1/profile/photo', '/v1/visits'], true))
+            || ($method === 'POST' && in_array($path, ['/v1/profile/password', '/v1/profile/email', '/v1/profile/photo', '/v1/visits'], true))
             || (in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
         if ($path === '/v1/statistics') {
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota não encontrada.']], $headers);
