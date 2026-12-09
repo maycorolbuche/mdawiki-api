@@ -273,6 +273,17 @@ check(!$plusExpired['active'] && $plusExpired['refresh_after_seconds'] === 92 * 
     'Plus deve expirar no final da cobertura e informar a próxima ativação.');
 check(!$plus->status(101, new DateTimeImmutable('2027-03-01T00:00:00Z'))['active'],
     'Conta sem contratação recebeu Plus.');
+$db->exec("INSERT INTO users (id, name, email, password_hash, public_id, role, is_active)
+    VALUES (90, 'Admin Plus', 'admin-plus@example.test', '', REPEAT('c', 32), 'admin', 1),
+           (91, 'Admin inativo', 'admin-inativo@example.test', '', REPEAT('d', 32), 'admin', 0)");
+check($plus->status(90) === ['active' => true, 'expires_at' => null, 'refresh_after_seconds' => null],
+    'Administrador ativo deve ter Plus sem prazo e sem contratação.');
+check($plus->activeUsers([90, 91]) === [90 => true],
+    'Somente administradores ativos devem receber o selo automático.');
+$db->exec("UPDATE users SET role = 'user' WHERE id = 90");
+check(!$plus->status(90)['active'] && !$plus->activeUsers([90]),
+    'Ao perder o papel de administrador, a conta sem plano deve perder o Plus.');
+$db->exec("DELETE FROM users WHERE id IN (90, 91)");
 $initial = $auth->handle('GET', '/v1/auth/session', [], $origin);
 $credentials = ['email' => 'migrated@example.test', 'password' => 'legacy-password'];
 check($auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, 'wrong')->status === 403, 'Login ignorou CSRF.');
