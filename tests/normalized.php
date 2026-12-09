@@ -241,11 +241,12 @@ check($auth->handle('GET', $statisticsRoute, [], $origin)->status === 401,
 check($auth->handle('GET', '/v1/statistics', [], $origin)->status === 404
     && !array_key_exists('statistics', $auth->handle('GET', '/v1/home', [], $origin)->body['data']),
     'Os contadores não devem aparecer nos endpoints públicos.');
+$db->exec(file_get_contents(__DIR__ . '/../migrations/017_plus.sql'));
 $publicUser = $auth->handle('GET', '/v1/public-users/' . $publicId, [], $origin);
 check($publicUser->status === 200 && str_contains($publicUser->body['data']['photo'], '/media/users/')
     && array_keys($publicUser->body['data']) === ['name', 'display_name', 'birth_date', 'city', 'state_code', 'club',
-        'association', 'club_type', 'biography', 'photo', 'edited_pages', 'next_edits_offset'], 'Perfil público expôs campos privados ou perdeu o avatar.');
-$db->exec(file_get_contents(__DIR__ . '/../migrations/017_plus.sql'));
+        'association', 'club_type', 'biography', 'photo', 'edited_pages', 'next_edits_offset', 'plus_active']
+    && $publicUser->body['data']['plus_active'] === false, 'Perfil público expôs campos privados ou perdeu o avatar.');
 $db->exec("INSERT INTO plus_orders (id, user_id, plan_id, duration_months,
     amount_cents, currency, status, source, created_at, approved_at)
 SELECT grants.id, 100, plans.id, plans.duration_months,

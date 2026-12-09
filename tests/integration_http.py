@@ -112,11 +112,19 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             assert list(cookies)[0].value != old_cookie, "Session fixation prevention"
             csrf = data["data"]["csrf_token"]
             assert request("/v1/profile")[2]["data"]["EMAIL"] == "admin@example.test"
+            for forbidden_name in ("<b>Admin</b>", "Admin ✅", "Admin 🇧🇷", "Admin 1️⃣", "Admin \ue900", "Admin\u202e"):
+                status, _, error = request("/v1/profile", "PUT", {"APELIDO": forbidden_name}, csrf)
+                assert status == 422 and error["error"]["code"] == "invalid_display_name", error
+            for display_name in ("   ", ""):
+                status, _, error = request("/v1/profile", "PUT", {"APELIDO": display_name}, csrf)
+                assert status == 422 and error["error"]["code"] == "invalid_display_name", error
+            status, _, profile = request("/v1/profile", "PUT", {"APELIDO": "  João R.  "}, csrf)
+            assert status == 200 and profile["data"]["APELIDO"] == "João R.", profile
             for club_type in ("pathfinders", "adventurers"):
                 status, _, profile = request("/v1/profile", "PUT", {"TIPO_CLUBE": club_type}, csrf)
                 assert status == 200 and profile["data"]["TIPO_CLUBE"] == club_type, profile
                 public = request("/v1/public-users/" + "a" * 32)[2]["data"]
-                assert public["club_type"] == club_type, public
+                assert public["club_type"] == club_type and public["plus_active"] is False, public
             assert request("/v1/profile", "PUT", {"TIPO_CLUBE": "invalid"}, csrf)[0] == 422
             assert request("/v1/profile", "PUT", {"TIPO_CLUBE": ""}, csrf)[2]["data"]["TIPO_CLUBE"] is None
             subprocess.run(["php", "-r", """
@@ -134,6 +142,7 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
                 if (count($periods) !== 2 || $periods[0]['ends_at'] !== $periods[1]['starts_at']) exit(1);
             """], check=True, env=env)
             assert request("/v1/auth/session")[2]["data"]["plus"]["active"] is True
+            assert request("/v1/public-users/" + "a" * 32)[2]["data"]["plus_active"] is True
             assert request("/v1/profile", "PUT", {"NOME": "Denied"}, "bad")[0] == 403
             assert request("/v1/profile", request_origin="https://evil.test")[0] == 403
             assert request("/v1/view/Privada")[0] == 404
@@ -156,7 +165,9 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             status, _, result = request(editor_path, "PUT", draft, csrf)
             assert status == 200, result
             assert "<strong>Conteúdo de teste</strong>" in request(editor_path)[2]["data"]["html"]
-            assert request(editor_path + "/history")[2]["data"]["revisions"][0]["source"] == "**Conteúdo de teste**"
+            revision = request(editor_path + "/history")[2]["data"]["revisions"][0]
+            assert revision["source"] == "**Conteúdo de teste**"
+            assert revision["author_plus_active"] is True and "author_id" not in revision
             assert request("/v1/search?q=Resposta")[2]["data"]["items"][0]["slug"] == "Teste-Resposta-Json"
             assert request("/v1/admin/pages")[0] == 200
             assert request("/v1/images/Imagem-Inexistente")[0] == 404
