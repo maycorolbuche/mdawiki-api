@@ -365,11 +365,14 @@ final class Accounts
             $raw=$body[$key] ?? '';
             if (!is_string($raw) || mb_strlen($raw)>$maximum) throw new HttpError(422,'invalid_profile','Campo inválido: '.$key);
             $value=trim($raw);
+            if ($key === 'TIPO_CLUBE' && $value !== '' && !in_array($value, ['pathfinders', 'adventurers'], true)) {
+                throw new HttpError(422, 'invalid_profile', 'Tipo de clube inválido.');
+            }
             if ($key==='DATA_NASC' && $value!=='' && (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$value,$m) || !checkdate((int)$m[2],(int)$m[3],(int)$m[1]))) throw new HttpError(422,'invalid_date','Data de nascimento inválida.');
             if ($key==='NOME' && mb_strlen($value)<2) throw new HttpError(422,'invalid_name','Informe seu nome.');
             $column = $columns[$key];
             $sets[] = "$column = ?";
-            $values[] = $key === 'DATA_NASC' && $value === '' ? null : $value;
+            $values[] = in_array($key, ['DATA_NASC', 'TIPO_CLUBE'], true) && $value === '' ? null : $value;
         }
         if ($sets) {
             $values[] = date('Y-m-d H:i:s');
