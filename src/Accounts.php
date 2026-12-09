@@ -139,6 +139,7 @@ final class Accounts
         $lifetime=($body['remember'] ?? false)===true?2592000:43200;
         $this->session->rotate(); $this->session->data['id'] = (int) $u['ID']; $this->session->data['fingerprint'] = hash('sha256', $u['SENHA']); $this->session->data['expires'] = time() + $lifetime;
         $this->session->data['normalized'] = true;
+        unset($this->session->data['email_change']);
         if ($lifetime>43200) $this->session->remember($lifetime);
         $update = 'UPDATE users SET has_logged_in = 1, last_seen_at = ? WHERE id = ?';
         $neverLoggedIn = 'COALESCE(has_logged_in, 0) = 0';
@@ -157,6 +158,12 @@ final class Accounts
         return $name !== '' ? $name : 'Usuário';
     }
 
+    private function emailLock(string $email): string
+    {
+        $database = $this->db->pdo->query('SELECT DATABASE()')->fetchColumn();
+        return 'mdawiki-register-' . substr(hash('sha256', $database . ':' . $email), 0, 40);
+    }
+
     public function register(array $body): array {
         $email = $this->email($body['email'] ?? null); $password = $this->password($body);
         $name = trim(is_string($body['name'] ?? null) ? $body['name'] : '');
@@ -164,7 +171,7 @@ final class Accounts
         $this->hash($password, 0);
         $pdo = $this->db->pdo;
         // Imported e-mails can have duplicates, so serialize new registrations per address.
-        $lock = 'mdawiki-register-' . substr(hash('sha256', $pdo->query('SELECT DATABASE()')->fetchColumn() . ':' . $email), 0, 40);
+        $lock = $this->emailLock($email);
         if ((int) $this->db->one('SELECT GET_LOCK(?, 5) AS acquired', [$lock])['acquired'] !== 1) {
             throw new HttpError(503, 'registration_busy', 'Tente cadastrar novamente em alguns instantes.');
         }
@@ -334,6 +341,76 @@ final class Accounts
         $code = is_string($body['code'] ?? null) ? $body['code'] : '';
         $email = preg_match('/^[0-9]{6}$/D', $code) ? $this->email($body['email'] ?? null) : null;
         return $this->activateNormalized($code, $email);
+    }
+
+    public function changeEmail(array $body): array
+    {
+        $user = $this->current(true);
+        $id = (int) $user['ID'];
+        $email = $this->email($body['email'] ?? null);
+        $code = $body['code'] ?? '';
+        $pending = $this->session->data['email_change'] ?? [];
+        if ($email === mb_strtolower((string) $user['EMAIL'])) {
+            throw new HttpError(422, 'email_unchanged', 'Informe um e-mail diferente do atual.');
+        }
+
+        if ($code === '') {
+            if (($pending['sent_at'] ?? 0) > time() - 60) {
+                throw new HttpError(429, 'email_change_wait', 'Aguarde um minuto antes de solicitar outro código.');
+            }
+            if ($this->db->one('SELECT id FROM users WHERE email = ? LIMIT 1', [$email])) {
+                throw new HttpError(409, 'email_exists', 'Este e-mail já possui cadastro.');
+            }
+            $code = bin2hex(random_bytes(16));
+            $this->notifications->security($email, 'Confirmar alteração de e-mail no MDAWiki',
+                'Use este código para confirmar seu novo e-mail. Ele expira em 15 minutos.', $code);
+            $this->session->data['email_change'] = [
+                'user_id' => $id,
+                'old_email' => $user['EMAIL'],
+                'new_email' => $email,
+                'fingerprint' => $this->session->data['fingerprint'],
+                'code_hash' => hash('sha256', $code),
+                'sent_at' => time(),
+            ];
+            return ['message' => 'Enviamos um código para o novo e-mail. Informe-o para confirmar a alteração.'];
+        }
+
+        if (!is_string($code) || !preg_match('/^[a-f0-9]{32}$/D', trim($code))
+            || ($pending['user_id'] ?? null) !== $id
+            || $pending['old_email'] !== $user['EMAIL'] || $pending['new_email'] !== $email
+            || $pending['fingerprint'] !== $this->session->data['fingerprint']
+            || $pending['sent_at'] <= time() - 900
+            || !hash_equals($pending['code_hash'], hash('sha256', trim($code)))) {
+            throw new HttpError(422, 'invalid_email_change_code', 'Código inválido ou expirado. Solicite um novo código se necessário.');
+        }
+
+        $pdo = $this->db->pdo;
+        $lock = $this->emailLock($email);
+        if ((int) $this->db->one('SELECT GET_LOCK(?, 5) AS acquired', [$lock])['acquired'] !== 1) {
+            throw new HttpError(503, 'email_change_busy', 'Tente confirmar novamente em alguns instantes.');
+        }
+        try {
+            $pdo->beginTransaction();
+            if ($this->db->one('SELECT id FROM users WHERE email = ? LIMIT 1', [$email])) {
+                throw new HttpError(409, 'email_exists', 'Este e-mail já possui cadastro.');
+            }
+            $updated = $this->db->run('UPDATE users SET email = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND email = ? AND password_hash = ? AND is_active = 1',
+                [$email, $id, $user['EMAIL'], $user['SENHA']]);
+            if ($updated->rowCount() !== 1) {
+                throw new HttpError(409, 'email_change_conflict', 'Os dados da conta mudaram. Solicite um novo código.');
+            }
+            $this->db->run('DELETE FROM user_password_resets WHERE user_id = ?', [$id]);
+            $pdo->commit();
+        } finally {
+            try {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            } finally {
+                $this->db->run('SELECT RELEASE_LOCK(?)', [$lock]);
+            }
+        }
+        unset($this->session->data['email_change']);
+        return $this->session() + ['message' => 'E-mail alterado.'];
     }
 
     public function changePassword(array $body): array

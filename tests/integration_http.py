@@ -233,6 +233,25 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             csrf = result["data"]["csrf_token"]
             assert request("/v1/profile")[0] == 200
             assert request("/v1/auth/reset", "POST", reset | {"token": pending_token}, csrf)[0] == 422
+            email_path = "/v1/profile/email"
+            destination = {"email": "novo@example.test"}
+            assert request(email_path, "POST", destination, "bad")[0] == 403
+            assert request(email_path, "POST", known, csrf)[2]["error"]["code"] == "email_unchanged"
+            status, _, result = request(email_path, "POST", destination, csrf)
+            assert status == 200 and result["data"]["message"].startswith("Enviamos um código"), result
+            mail = email.message_from_string(messages[-1], policy=policy.default)
+            assert destination["email"] in str(mail["To"])
+            plain = mail.get_body(preferencelist=("plain",)).get_content()
+            code = re.search(r"\b[a-f0-9]{32}\b", plain)[0]
+            assert code not in json.dumps(result)
+            assert request("/v1/profile")[2]["data"]["EMAIL"] == known["email"]
+            assert request(email_path, "POST", destination | {"code": "z" * 32}, csrf)[0] == 422
+            assert request(email_path, "POST", {"email": "outro@example.test", "code": code}, csrf)[0] == 422
+            confirm = destination | {"code": code}
+            status, _, result = request(email_path, "POST", confirm, csrf)
+            assert status == 200 and result["data"]["user"]["EMAIL"] == destination["email"], result
+            assert request("/v1/profile")[2]["data"]["EMAIL"] == destination["email"]
+            assert request(email_path, "POST", confirm, csrf)[0] == 422
             messages.clear()
             assert request("/v1/auth/logout", "POST", {}, csrf)[0] == 200
             assert request("/v1/profile")[0] == 401
