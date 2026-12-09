@@ -109,6 +109,7 @@ final class Accounts
             [(int) $user['id'], (int) $this->config['public_max_level'], $limit + 1, $offset]);
         $user['edited_pages'] = array_slice($edits, 0, $limit);
         $user['next_edits_offset'] = count($edits) > $limit ? $offset + $limit : null;
+        $user['plus_active'] = isset((new Plus($this->db))->activeUsers([$user['id']])[(int) $user['id']]);
         unset($user['FOTO'], $user['id']);
         return $user;
     }
@@ -147,6 +148,15 @@ final class Accounts
         return $this->session() + ['first_login' => $firstLogin];
     }
     public function logout(): array { $this->session->data = []; $this->session->rotate(); return $this->session(); }
+    private const DISPLAY_NAME_FORBIDDEN = '/[<>\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Co}\p{Cc}\p{Cf}\x{FE0F}\x{20E3}]/u';
+
+    private static function defaultDisplayName(string $email): string
+    {
+        $local = explode('@', $email, 2)[0];
+        $name = trim(mb_substr(preg_replace(self::DISPLAY_NAME_FORBIDDEN, '', $local) ?? '', 0, 50));
+        return $name !== '' ? $name : 'Usuário';
+    }
+
     public function register(array $body): array {
         $email = $this->email($body['email'] ?? null); $password = $this->password($body);
         $name = trim(is_string($body['name'] ?? null) ? $body['name'] : '');
@@ -166,7 +176,7 @@ final class Accounts
             $this->db->run('INSERT INTO users (email, name, password_hash, display_name, public_id,
                 is_active, created_at)
                 VALUES (?, ?, ?, ?, ?, 0, ?)',
-                [$email, $name, '', mb_substr(strstr($email, '@', true), 0, 50),
+                [$email, $name, '', self::defaultDisplayName($email),
                     bin2hex(random_bytes(16)), date('Y-m-d H:i:s')]);
             $id = (int) $pdo->lastInsertId();
             $this->db->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->hash($password, $id), $id]);
@@ -365,6 +375,15 @@ final class Accounts
             $raw=$body[$key] ?? '';
             if (!is_string($raw) || mb_strlen($raw)>$maximum) throw new HttpError(422,'invalid_profile','Campo inválido: '.$key);
             $value=trim($raw);
+            if ($key === 'APELIDO') {
+                $value = preg_replace('/^\s+|\s+$/u', '', $raw) ?? $raw;
+                if (preg_match(self::DISPLAY_NAME_FORBIDDEN, $value) !== 0) {
+                    throw new HttpError(422, 'invalid_display_name', 'O nome de exibição deve ser texto, sem emojis ou tags HTML.');
+                }
+                if ($value === '') {
+                    throw new HttpError(422, 'invalid_display_name', 'Informe o nome de exibição.');
+                }
+            }
             if ($key === 'TIPO_CLUBE' && $value !== '' && !in_array($value, ['pathfinders', 'adventurers'], true)) {
                 throw new HttpError(422, 'invalid_profile', 'Tipo de clube inválido.');
             }
