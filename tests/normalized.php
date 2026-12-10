@@ -385,7 +385,12 @@ $db->exec("UPDATE plus_periods SET revoked_at = NULL, starts_at = UTC_TIMESTAMP(
 $jsonExport = $auth->handle('GET', $exportRoute, ['format' => 'json'], $origin);
 $db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
 $xmlExport = $auth->handle('GET', $exportRoute, ['format' => 'xml'], $origin);
-$pages = json_decode($jsonExport->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
+$exportData = json_decode($jsonExport->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR);
+check(array_keys($exportData) === ['extracted_at', 'type', 'pages']
+    && $exportData['type'] === 'Especialidades de Desbravadores'
+    && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/D', $exportData['extracted_at']) === 1,
+    'A exportação deve indicar tipo e data de extração em UTC.');
+$pages = $exportData['pages'];
 check($jsonExport->status === 200 && $jsonExport->headers['Cache-Control'] === 'private, no-store'
     && $jsonExport->headers['Content-Disposition'] === 'attachment; filename="mdawiki-especialidades.json"'
     && count($pages) === 1 && $pages[0]['markdown'] === 'Texto com <tag> & acentuação'
@@ -393,6 +398,9 @@ check($jsonExport->status === 200 && $jsonExport->headers['Cache-Control'] === '
     'Exportação JSON deve incluir conteúdo público, sem páginas ocultas.');
 $xml = new DOMDocument();
 check($xmlExport->status === 200 && $xml->loadXML($xmlExport->rawBody ?? '')
+    && $xml->documentElement->getAttribute('type') === 'Especialidades de Desbravadores'
+    && $xml->documentElement->getAttribute('extracted_at') !== ''
+    && !$xml->documentElement->hasAttribute('schema_version') && !$xml->documentElement->hasAttribute('category')
     && $xml->getElementsByTagName('markdown')->item(0)?->textContent === $pages[0]['markdown']
     && $xml->getElementsByTagName('meta')->item(0)?->getElementsByTagName('master')->item(0)?->textContent === 'true',
     'A exportação XML deve codificar corretamente o conteúdo Markdown.');
@@ -400,7 +408,9 @@ check($auth->handle('GET', $exportRoute, ['format' => 'csv'], $origin)->status =
     'A API deve rejeitar formatos fora do catálogo.');
 $adventurersRoute = '/v1/developer-materials/especialidades-aventureiros';
 $adventurersJson = $auth->handle('GET', $adventurersRoute, ['format' => 'json'], $origin);
-$adventurers = json_decode($adventurersJson->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
+$adventurersData = json_decode($adventurersJson->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR);
+check($adventurersData['type'] === 'Especialidades de Aventureiros', 'Tipo de exportação de Aventureiros incorreto.');
+$adventurers = $adventurersData['pages'];
 check($adventurersJson->status === 200 && count($adventurers) === 1 && $adventurers[0]['slug'] === 'Habilidade-Aventureiros'
     && $adventurers[0]['meta']['code'] === '9' && $adventurers[0]['meta']['is_obsolete'] === false,
     'A exportação de Aventureiros deve usar apenas o template adventurer_honor.');

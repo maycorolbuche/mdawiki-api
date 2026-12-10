@@ -32,8 +32,8 @@ final class DeveloperExports
         $filename = $adventurers ? 'mdawiki-especialidades-aventureiros' : 'mdawiki-especialidades';
         $repository = NormalizedPageRepository::forPublicRequests($this->db, $this->config);
         $data = [
-            'schema_version' => 2,
-            'category' => $adventurers ? 'Especialidades de Aventureiros' : 'Especialidades',
+            'extracted_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            'type' => $adventurers ? 'Especialidades de Aventureiros' : 'Especialidades de Desbravadores',
             'pages' => $repository->exportHonors($template, $adventurers ? null : 'Especialidades'),
         ];
         $body = $format === 'json'
@@ -50,8 +50,8 @@ final class DeveloperExports
     {
         $document = new \DOMDocument('1.0', 'UTF-8');
         $root = $document->appendChild($document->createElement('materiais'));
-        $root->setAttribute('schema_version', (string) $data['schema_version']);
-        $root->setAttribute('category', $data['category']);
+        $root->setAttribute('extracted_at', $data['extracted_at']);
+        $root->setAttribute('type', $data['type']);
         foreach ($data['pages'] as $page) {
             $item = $root->appendChild($document->createElement('page'));
             self::appendFields($document, $item, $page);
