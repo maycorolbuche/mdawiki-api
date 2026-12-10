@@ -15,22 +15,21 @@ final class AdminSubscribers
         $after = filter_var($query['after'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         if ($after === false) throw new HttpError(422, 'invalid_cursor', 'Posição inválida.');
         $former = ($query['status'] ?? null) === 'former';
-        $active = "(COALESCE(u.is_active, 0) = 1 AND (u.role = 'admin' OR COALESCE(period.active, 0) = 1))";
-        $visibility = $former ? "NOT $active AND period.order_id IS NOT NULL" : $active;
+        $active = "(COALESCE(u.is_active, 0) = 1 AND (u.role = 'admin' OR (period.revoked_at IS NULL AND period.ends_at > UTC_TIMESTAMP() AND selected_order.status = 'approved')))";
+        $visibility = $former ? "NOT COALESCE($active, 0) AND period.order_id IS NOT NULL" : $active;
         $rows = $this->db->rows("SELECT u.id, u.public_id, u.name, u.display_name, u.email, u.is_active, u.role,
-                period.order_id, period.starts_at, period.ends_at, period.revoked_at, period.order_status
-            FROM users u LEFT JOIN (
-                SELECT ranked.* FROM (
-                    SELECT p.*, o.status AS order_status,
-                        (p.revoked_at IS NULL AND p.ends_at > UTC_TIMESTAMP() AND o.status = 'approved') AS active,
-                        ROW_NUMBER() OVER (PARTITION BY p.user_id
-                            ORDER BY (p.revoked_at IS NULL AND p.ends_at > UTC_TIMESTAMP() AND o.status = 'approved') DESC,
-                            COALESCE(LEAST(p.ends_at, p.revoked_at), p.ends_at) DESC, p.order_id DESC) AS row_rank
-                    FROM plus_periods p JOIN plus_orders o ON o.id = p.order_id AND o.user_id = p.user_id
-                    WHERE p.starts_at <= UTC_TIMESTAMP() AND o.approved_at <= UTC_TIMESTAMP()
-                      AND (p.revoked_at IS NULL OR p.revoked_at > GREATEST(p.starts_at, o.approved_at))
-                ) ranked WHERE ranked.row_rank = 1
-            ) period ON period.user_id = u.id
+                period.order_id, period.starts_at, period.ends_at, period.revoked_at, selected_order.status AS order_status
+            FROM users u
+            LEFT JOIN plus_periods period ON period.order_id = (
+                SELECT p.order_id
+                FROM plus_periods p JOIN plus_orders o ON o.id = p.order_id AND o.user_id = p.user_id
+                WHERE p.user_id = u.id AND p.starts_at <= UTC_TIMESTAMP() AND o.approved_at <= UTC_TIMESTAMP()
+                  AND (p.revoked_at IS NULL OR p.revoked_at > GREATEST(p.starts_at, o.approved_at))
+                ORDER BY (p.revoked_at IS NULL AND p.ends_at > UTC_TIMESTAMP() AND o.status = 'approved') DESC,
+                    COALESCE(LEAST(p.ends_at, p.revoked_at), p.ends_at) DESC, p.order_id DESC
+                LIMIT 1
+            )
+            LEFT JOIN plus_orders selected_order ON selected_order.id = period.order_id AND selected_order.user_id = u.id
             WHERE u.id > ? AND $visibility ORDER BY u.id LIMIT 51", [$after]);
         $items = [];
         foreach (array_slice($rows, 0, 50) as $row) {
