@@ -42,11 +42,14 @@ final class Features
                 }
                 return new Response(200, ['data' => $data], ['Cache-Control' => 'private, no-store']);
             }
-            if (in_array($path, ['/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true)) {
+            if (in_array($path, ['/v1/admin/subscribers', '/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true)) {
                 $user = $this->accounts->current(true);
                 if (($user['role'] ?? null) !== 'admin') throw new HttpError(403, 'permission_denied', 'Acesso restrito a administradores.');
                 if ($method === 'PUT') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
-                if ($path === '/v1/admin/statistics') {
+                if ($path === '/v1/admin/subscribers') {
+                    $subscribers = new AdminSubscribers($this->db);
+                    $data = $method === 'POST' ? $subscribers->update($body) : $subscribers->list($query);
+                } elseif ($path === '/v1/admin/statistics') {
                     if ($method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
                     $data = NormalizedPageRepository::forPublicRequests($this->db, $this->config)->statistics();
                 } elseif ($path === '/v1/admin/disambiguations') {

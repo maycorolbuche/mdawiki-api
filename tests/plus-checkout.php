@@ -124,4 +124,32 @@ $live->webhook($liveId, 'fixture', $liveSignature);
 check($live->dashboard(1)['orders'][0]['status'] === 'approved'
     && (int) $pdo->query('SELECT COUNT(*) FROM plus_periods')->fetchColumn() === 3,
     'Pagamento real deve conceder apenas um período.');
+
+$db->run("INSERT INTO users (id, email, name, password_hash, public_id, role, is_active)
+    VALUES (2, 'admin@example.test', 'Admin Vitalício', 'hash', REPEAT('b', 32), 'admin', 1)");
+$db->run("UPDATE plus_periods SET starts_at = '2020-01-01 00:00:00', ends_at = '2020-02-01 00:00:00'
+    WHERE user_id = 1");
+$subscribers = new MDAWiki\AdminSubscribers($db);
+$former = $subscribers->list(['status' => 'former'])['items'];
+check(count($former) === 1 && $former[0]['id'] === 1 && $former[0]['editable'], 'Vigências expiradas devem listar o ex-assinante uma vez.');
+$admin = $subscribers->list([])['items'];
+check(count($admin) === 1 && $admin[0]['lifetime'] && $admin[0]['ends_at'] === null && !$admin[0]['editable'],
+    'Administrador tem Plus vitalício sem edição de vigência.');
+$input = [
+    'user_id' => 1, 'order_id' => $former[0]['order_id'],
+    'starts_at' => '2020-01-01T00:00:00', 'ends_at' => '2099-01-01T00:00:00',
+    'original_starts_at' => $former[0]['starts_at'], 'original_ends_at' => $former[0]['ends_at'],
+];
+check($subscribers->update($input)['updated'], 'A edição da vigência deve ser persistida.');
+$active = $subscribers->list([])['items'];
+check(count($active) === 2 && $active[0]['starts_at'] === '2020-01-01T03:00:00Z'
+    && $active[0]['ends_at'] === '2099-01-01T03:00:00Z', 'As datas editadas em Brasília devem ser armazenadas em UTC.');
+check((new MDAWiki\Plus($db))->status(1)['active'] && !$subscribers->list(['status' => 'former'])['items'],
+    'A vigência renovada deve refletir tanto no benefício quanto na tela.');
+try {
+    $subscribers->update($input);
+    throw new RuntimeException('Vigência antiga sobrescreveu os dados atuais.');
+} catch (HttpError $error) {
+    check($error->status === 409, 'Edição concorrente deve retornar conflito.');
+}
 echo "Checkout Plus OK\n";
