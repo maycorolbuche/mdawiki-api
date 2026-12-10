@@ -359,6 +359,8 @@ check($auth->handle('GET', $exportRoute, ['format' => 'json'], $origin)->status 
 $db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
 $db->exec("UPDATE pages SET identifier = 'especialidades', slug = 'Especialidades' WHERE id = 201");
 $db->exec("UPDATE pages SET source = 'Texto com <tag> & acentuação' WHERE id = 1");
+$db->exec("INSERT INTO pages (id, identifier, slug, title, source, kind, is_searchable)
+    VALUES (202, 'especialidade-oculta-exportacao', 'Especialidade-Oculta-Exportacao', 'Especialidade oculta', 'Privado', 'article', 0)");
 $db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (202, 201, 1)');
 $jsonExport = $auth->handle('GET', $exportRoute, ['format' => 'json'], $origin);
 $xmlExport = $auth->handle('GET', $exportRoute, ['format' => 'xml'], $origin);
