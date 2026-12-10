@@ -15,7 +15,7 @@ final class AdminSubscribers
         $after = filter_var($query['after'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         if ($after === false) throw new HttpError(422, 'invalid_cursor', 'Posição inválida.');
         $former = ($query['status'] ?? null) === 'former';
-        $active = "(u.is_active = 1 AND (u.role = 'admin' OR COALESCE(period.active, 0) = 1))";
+        $active = "(COALESCE(u.is_active, 0) = 1 AND (u.role = 'admin' OR COALESCE(period.active, 0) = 1))";
         $visibility = $former ? "NOT $active AND period.order_id IS NOT NULL" : $active;
         $rows = $this->db->rows("SELECT u.id, u.public_id, u.name, u.display_name, u.email, u.is_active, u.role,
                 period.order_id, period.starts_at, period.ends_at, period.revoked_at, period.order_status
