@@ -45,6 +45,37 @@ final class NormalizedPageRepository implements PageRepository
         return $db->one('SELECT * FROM pages WHERE identifier = ?' . ($lock ? ' FOR UPDATE' : ''), [$identifier]);
     }
 
+    public function exportHonors(string $template, ?string $categorySlug): array
+    {
+        $categoryFilter = '';
+        $params = [$template];
+        if ($categorySlug !== null) {
+            [, $identifier] = PageSlugs::fromTitle($categorySlug, '');
+            $categoryFilter = " AND EXISTS (
+                SELECT 1 FROM page_categories c JOIN pages category ON category.id = c.category_id
+                WHERE c.page_id = p.id AND category.identifier = ? AND category.is_searchable = 1 AND category.kind <> 'system'
+            )";
+            $params[] = $identifier;
+        }
+        $rows = $this->db->rows("SELECT p.slug, COALESCE(p.title, p.slug) AS title,
+                COALESCE(p.source, '') AS markdown, t.meta
+            FROM page_templates t JOIN pages p ON p.id = t.page_id
+            WHERE t.template = ? AND " . self::PUBLIC_PAGE . $categoryFilter . " ORDER BY p.title, p.id", $params);
+        return array_map(function (array $page) use ($template): array {
+            $meta = PageTemplates::validate([[
+                'template' => $template,
+                'meta' => json_decode($page['meta'], true, flags: JSON_THROW_ON_ERROR),
+            ]], stored: true)[0]['meta'];
+            return [
+                'slug' => $page['slug'],
+                'title' => html_entity_decode($page['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                'url' => rtrim($this->frontendUrl, '/') . '/' . rawurlencode($page['slug']) . '/',
+                'markdown' => $page['markdown'],
+                'meta' => $meta,
+            ];
+        }, $rows);
+    }
+
     public function find(string $slug): ?array
     {
         try {

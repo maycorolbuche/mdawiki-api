@@ -25,6 +25,11 @@ final class Features
                 $this->rate->check(($auth?'auth:':'write:').$ip,$auth?20:100);
                 if ($auth) $this->rate->check('account:'.hash('sha256',strtolower(is_string($body['email'] ?? null)?$body['email']:$ip)),20);
             }
+            if ($method === 'GET' && DeveloperExports::supports($path)) {
+                return (new DeveloperExports($this->db, $this->config))->download(
+                    $path, $this->accounts->current(), $query['format'] ?? null,
+                );
+            }
             if ($path === '/v1/admin/comments' || preg_match('~^/v1/pages/([^/]+)/comments$~D', $path, $match)) {
                 $comments = new PageComments($this->db, $this->config, $this->notifications);
                 if ($path === '/v1/admin/comments') {

@@ -63,6 +63,7 @@ final class Application
         }
         $adminRoute = in_array($path, ['/v1/admin/subscribers', '/v1/admin/comments', '/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
         $featureRoute = $featureRoute || $adminRoute
+            || ($method === 'GET' && DeveloperExports::supports($path))
             || preg_match('~^/v1/pages/[^/]+/comments$~D', $path)
             || ($method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
         if ($this->features !== null && !$featureRoute
