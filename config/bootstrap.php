@@ -37,7 +37,8 @@ return [
     ],
     'plus_checkout' => [
         'enabled' => filter_var(getenv('PLUS_CHECKOUT_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN),
-        'token' => getenv('PLUS_MP_TEST_TOKEN') ?: '',
+        'mode' => getenv('PLUS_MP_MODE') ?: 'test',
+        'token' => getenv(getenv('PLUS_MP_MODE') === 'live' ? 'PLUS_MP_ACCESS_TOKEN' : 'PLUS_MP_TEST_TOKEN') ?: '',
         'secret' => getenv('PLUS_MP_WEBHOOK_SECRET') ?: '',
         'collector' => getenv('PLUS_MP_COLLECTOR_ID') ?: '',
         'webhook_url' => getenv('PLUS_MP_WEBHOOK_URL') ?: '',

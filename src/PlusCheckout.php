@@ -5,18 +5,35 @@ namespace MDAWiki;
 
 final class PlusCheckout
 {
-    private const SOURCE = 'mercado_pago_orders_test';
-
     public function __construct(private Database $db, private array $config, private ?\Closure $transport = null) {}
 
     public static function enabled(array $config): bool
     {
         $settings = $config['plus_checkout'] ?? [];
-        return ($settings['enabled'] ?? false) && ($config['app_env'] ?? '') !== 'production'
-            && preg_match('/^(?:TEST-|APP_USR-).+$/D', $settings['token'] ?? '') === 1
+        $mode = $settings['mode'] ?? 'test';
+        $validMode = $mode === 'live' || ($mode === 'test' && ($config['app_env'] ?? '') !== 'production');
+        $tokenPattern = $mode === 'live' ? '/^APP_USR-.+$/D' : '/^(?:TEST-|APP_USR-).+$/D';
+        return ($settings['enabled'] ?? false) && $validMode
+            && preg_match($tokenPattern, $settings['token'] ?? '') === 1
             && ($settings['secret'] ?? '') !== '' && ctype_digit($settings['collector'] ?? '')
             && parse_url($settings['webhook_url'] ?? '', PHP_URL_SCHEME) === 'https'
             && function_exists('curl_init');
+    }
+
+    private function isLive(): bool
+    {
+        return ($this->config['plus_checkout']['mode'] ?? 'test') === 'live';
+    }
+
+    private function source(): string
+    {
+        return $this->isLive() ? 'mercado_pago_orders_live' : 'mercado_pago_orders_test';
+    }
+
+    private function acceptsOrderId(string $id): bool
+    {
+        $pattern = $this->isLive() ? '/^ORD(?!TST)[A-Z0-9]{10,60}$/D' : '/^ORDTST[A-Z0-9]{10,60}$/D';
+        return preg_match($pattern, $id) === 1;
     }
 
     public function dashboard(int $userId): array
@@ -38,7 +55,7 @@ final class PlusCheckout
             }
         }
         unset($order);
-        return ['plans' => $plans, 'orders' => $orders, 'test_mode' => self::enabled($this->config)];
+        return ['plans' => $plans, 'orders' => $orders, 'test_mode' => self::enabled($this->config) && !$this->isLive()];
     }
 
     public function start(int $userId, string $email, mixed $code): array
@@ -50,7 +67,9 @@ final class PlusCheckout
         );
         if (!$plan) throw new HttpError(422, 'invalid_plan', 'Selecione um plano disponível.');
 
-        if (str_starts_with($this->config['plus_checkout']['token'], 'APP_USR-')) $this->requireTestSeller();
+        if (!$this->isLive() && str_starts_with($this->config['plus_checkout']['token'], 'APP_USR-')) {
+            $this->requireTestSeller();
+        }
 
         $reference = bin2hex(random_bytes(16));
         $reference[12] = '4';
@@ -61,7 +80,7 @@ final class PlusCheckout
         $this->db->run(
             "INSERT INTO plus_orders (user_id, plan_id, duration_months, amount_cents, currency, status, source, checkout_reference, created_at)
              VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, UTC_TIMESTAMP())",
-            [$userId, (int) $plan['id'], (int) $plan['duration_months'], (int) $plan['price_cents'], $plan['currency'], self::SOURCE, $reference]
+            [$userId, (int) $plan['id'], (int) $plan['duration_months'], (int) $plan['price_cents'], $plan['currency'], $this->source(), $reference]
         );
         $id = $this->db->pdo->lastInsertId();
         $return = rtrim($this->config['frontend_url'], '/') . '/p/plus?pedido=' . $id;
@@ -77,10 +96,11 @@ final class PlusCheckout
             ]],
         ], $key);
         $url = $order['checkout_url'] ?? '';
-        if (!$this->matchesTestOrder($order, $reference)
+        $hosts = $this->isLive() ? ['www.mercadopago.com.br'] : ['www.mercadopago.com.br', 'sandbox.mercadopago.com.br'];
+        if (!$this->matchesOrder($order, $reference)
             || !is_string($url) || parse_url($url, PHP_URL_SCHEME) !== 'https'
-            || !in_array(parse_url($url, PHP_URL_HOST), ['www.mercadopago.com.br', 'sandbox.mercadopago.com.br'], true)) {
-            throw new HttpError(502, 'checkout_unavailable', 'Não foi possível abrir o checkout de teste.');
+            || !in_array(parse_url($url, PHP_URL_HOST), $hosts, true)) {
+            throw new HttpError(502, 'checkout_unavailable', 'Não foi possível abrir o checkout.');
         }
         $this->db->run("UPDATE plus_orders SET payment_reference = ? WHERE id = ? AND payment_reference IS NULL",
             [$order['id'], (int) $id]);
@@ -90,7 +110,7 @@ final class PlusCheckout
     public function webhook(string $payment, string $requestId, string $signature): void
     {
         $this->requireEnabled();
-        if (!preg_match('/^ORDTST[A-Z0-9]{10,60}$/D', $payment) || !preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $requestId)) {
+        if (!$this->acceptsOrderId($payment) || !preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $requestId)) {
             throw new HttpError(401, 'invalid_signature', 'Notificação inválida.');
         }
         $parts = [];
@@ -111,9 +131,9 @@ final class PlusCheckout
         if ((string) ($details['id'] ?? '') === $payment) $this->applyOrder($details);
     }
 
-    private function matchesTestOrder(array $remote, string $reference): bool
+    private function matchesOrder(array $remote, string $reference): bool
     {
-        return is_string($remote['id'] ?? null) && preg_match('/^ORDTST[A-Z0-9]{10,60}$/D', $remote['id'])
+        return is_string($remote['id'] ?? null) && $this->acceptsOrderId($remote['id'])
             && ($remote['external_reference'] ?? null) === $reference
             && (string) ($remote['user_id'] ?? '') === $this->config['plus_checkout']['collector']
             && ($remote['currency'] ?? null) === 'BRL' && ($remote['type'] ?? null) === 'online';
@@ -123,8 +143,8 @@ final class PlusCheckout
     {
         $reference = $payment['external_reference'] ?? null;
         if (!is_string($reference) || !preg_match('/^[a-f0-9]{32}$/D', $reference)
-            || !$this->matchesTestOrder($payment, $reference)) return;
-        $order = $this->db->one('SELECT id, user_id FROM plus_orders WHERE checkout_reference = ? AND source = ?', [$reference, self::SOURCE]);
+            || !$this->matchesOrder($payment, $reference)) return;
+        $order = $this->db->one('SELECT id, user_id FROM plus_orders WHERE checkout_reference = ? AND source = ?', [$reference, $this->source()]);
         if (!$order) return;
 
         $pdo = $this->db->pdo;
@@ -186,7 +206,7 @@ final class PlusCheckout
 
     private function requireEnabled(): void
     {
-        if (!self::enabled($this->config)) throw new HttpError(503, 'checkout_disabled', 'O checkout de teste está desabilitado.');
+        if (!self::enabled($this->config)) throw new HttpError(503, 'checkout_disabled', 'O checkout está desabilitado.');
     }
 
     private function request(string $path, ?array $body = null, ?string $key = null): array

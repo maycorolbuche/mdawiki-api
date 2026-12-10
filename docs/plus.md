@@ -72,3 +72,21 @@ DROP TABLE IF EXISTS plus_plans;
 A API consulta a order no provedor e exige status `processed/accredited` e valor integral antes de conceder a vigência. Pedidos criados pela API de Preferences continuam no histórico, mas não são atualizados pelo webhook de Orders. O retorno do checkout serve para identificar o pedido na tela. Uma aprovação repetida não acrescenta outro período. O reembolso integral revoga o período daquele pedido, e os períodos seguintes mantêm as datas originais nesta etapa. Divergências, pagamentos duplicados diferentes para o mesmo pedido e estornos parciais ainda precisam de conferência manual.
 
 Para tokens `APP_USR-`, a API exige que `/users/me` identifique o vendedor configurado e retorne a tag `test_user`. Em ambos os formatos de token, somente orders com ID de teste (`ORDTST`) são aceitas. Nunca use credenciais reais em dev.
+
+### Cobranças reais via Mercado Pago Orders
+
+Para abrir pagamentos reais, configure a API com:
+
+```dotenv
+PLUS_CHECKOUT_ENABLED=true
+PLUS_MP_MODE=live
+PLUS_MP_ACCESS_TOKEN=APP_USR-...
+PLUS_MP_COLLECTOR_ID=ID_NUMERICO_DO_VENDEDOR_REAL
+PLUS_MP_WEBHOOK_SECRET=ASSINATURA_SECRETA_DA_APLICACAO
+PLUS_MP_WEBHOOK_URL=https://api.example.com/v1/webhooks/mercado-pago
+FRONTEND_URL=https://wiki.example.com
+```
+
+Use o Access Token de **Produção** da aplicação Checkout Pro com Orders. No painel dessa aplicação, cadastre a URL do webhook em **URL de produção**, ative o evento **Order (Mercado Pago)** (`orders_v2`) e copie a assinatura secreta. Use uma URL pública HTTPS para receber o webhook e configure o endereço do front para os retornos do checkout. A API valida o vendedor e o valor ao consultar o pedido antes de conceder o benefício.
+
+O modo `live` permite cobrar de verdade mesmo com `APP_ENV=development`. Para simulações, use `PLUS_MP_MODE=test` com `PLUS_MP_TEST_TOKEN` e os demais dados da integração de teste. Use bancos e URLs separados para os dois ambientes.
