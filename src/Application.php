@@ -61,7 +61,7 @@ final class Application
         if ($path === '/v1/statistics') {
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota não encontrada.']], $headers);
         }
-        $adminRoute = in_array($path, ['/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
+        $adminRoute = in_array($path, ['/v1/admin/subscribers', '/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
         $featureRoute = $featureRoute || $adminRoute
             || ($method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
         if ($this->features !== null && !$featureRoute
