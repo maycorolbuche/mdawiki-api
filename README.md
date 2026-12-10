@@ -31,13 +31,18 @@ O editor usa Markdown. A API grava revisões, relações e HTML no banco normali
 
 O upload em `PUT /v1/images/{slug}` recebe a imagem em data URL e grava o arquivo no armazenamento configurado. A API mantém o histórico e atualiza as páginas vinculadas. Referências antigas de mídia no HTML armazenado são convertidas em URLs públicas na leitura.
 
+### Comentários
+
+Aplique a [migration 020](migrations/020_page_comments.sql) antes de servir a API de comentários.
+A leitura é pública nos artigos. A publicação e a edição usam sessão e CSRF. A administração em `/a/comments` mostra comentários excluídos e versões anteriores. Respostas notificam o autor do comentário respondido e os logs de publicação, edição e exclusão usam `MAIL_ADMIN_TO`.
+
 ### E-mails da API
 
 Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`tls`, `ssl` ou `none`), `SMTP_USERNAME`, `SMTP_PASSWORD` e `SMTP_FROM` no ambiente da API. O layout HTML inclui o logo do MDAWiki e uma versão em texto.
 
 `MAIL_USER_COPY_TO` recebe cópias ocultas dos e-mails de conta, em uma entrega separada com o destinatário original no cabeçalho `X-Original-To`. Códigos e links de acesso ficam ocultos na cópia. `MAIL_ADMIN_TO` recebe avisos de criação e atualização de páginas, publicação, alteração e remoção de arquivos de imagem, cadastro e alterações do usuário. Ambas as variáveis são opcionais e aceitam endereços separados por vírgula ou ponto e vírgula.
 
-Os assuntos usam `[page][new|update]`, `[img][new|update|delete]` e `[user][new|update]`. Reprocessamento e gravações sem mudança não geram aviso. Falhas nas cópias e notificações opcionais entram na fila em `STORAGE_DIR/mail-outbox`, sem reverter o que foi salvo. Falha no envio obrigatório mantém o tratamento transacional dos fluxos de conta.
+Os assuntos usam `[page][new|update]`, `[img][new|update|delete]` `[user][new|update]` e `[comment][new|update|delete]`. Reprocessamento e gravações sem mudança não geram aviso. Falhas nas cópias e notificações opcionais entram na fila em `STORAGE_DIR/mail-outbox`, sem reverter o que foi salvo. Falha no envio obrigatório mantém o tratamento transacional dos fluxos de conta.
 
 O cron existente (`bin/maintenance.php` ou `bin/send-mail.php`) processa as novas falhas após cinco minutos, com até dez tentativas por mensagem. A fila antiga no banco fica fora desse processamento.
 

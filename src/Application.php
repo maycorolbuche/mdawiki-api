@@ -61,8 +61,9 @@ final class Application
         if ($path === '/v1/statistics') {
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota não encontrada.']], $headers);
         }
-        $adminRoute = in_array($path, ['/v1/admin/subscribers', '/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
+        $adminRoute = in_array($path, ['/v1/admin/subscribers', '/v1/admin/comments', '/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true);
         $featureRoute = $featureRoute || $adminRoute
+            || preg_match('~^/v1/pages/[^/]+/comments$~D', $path)
             || ($method === 'GET' && preg_match('~^/v1/disambiguations/[^/]+$~D', $path));
         if ($this->features !== null && !$featureRoute
             && ($method !== 'GET' || !preg_match('~^/(?:health|v1/(?:home|search|catalog)|v1/pages(?:/[^/]+)?|media/.*)?$~D', $path))) {
@@ -72,7 +73,7 @@ final class Application
             if ($method !== 'GET' && $origin === '') return new Response(403, ['error'=>['code'=>'origin_required','message'=>'Origem da solicitação ausente.']], $headers);
             try {
                 $dispatch = fn () => (($this->features)())->handle($method, $path, $query, $body, $csrf, $ip);
-                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|non-existent-pages|disambiguations)$|media$|profile/photo$|pages/|images/)~', $path);
+                $mediaWrite = $method !== 'GET' && preg_match('~^/v1/(admin/(?:files|users|pages|non-existent-images|non-existent-pages|disambiguations)$|media$|profile/photo$|pages/(?![^/]+/comments$)|images/)~', $path);
                 $response = $mediaWrite ? MediaStorage::withWriteLock($this->config['storage_dir'], $dispatch) : $dispatch();
                 return new Response($response->status,$response->body,$headers+$response->headers,$response->rawBody);
             } catch (HttpError $error) {

@@ -242,6 +242,7 @@ check($auth->handle('GET', '/v1/statistics', [], $origin)->status === 404
     && !array_key_exists('statistics', $auth->handle('GET', '/v1/home', [], $origin)->body['data']),
     'Os contadores não devem aparecer nos endpoints públicos.');
 $db->exec(file_get_contents(__DIR__ . '/../migrations/017_plus.sql'));
+$db->exec(file_get_contents(__DIR__ . '/../migrations/020_page_comments.sql'));
 $publicUser = $auth->handle('GET', '/v1/public-users/' . $publicId, [], $origin);
 check($publicUser->status === 200 && str_contains($publicUser->body['data']['photo'], '/media/users/')
     && array_keys($publicUser->body['data']) === ['name', 'display_name', 'birth_date', 'city', 'state_code', 'club',
@@ -285,6 +286,12 @@ check(!$plus->status(90)['active'] && !$plus->activeUsers([90]),
     'Ao perder o papel de administrador, a conta sem plano deve perder o Plus.');
 $db->exec("DELETE FROM users WHERE id IN (90, 91)");
 $initial = $auth->handle('GET', '/v1/auth/session', [], $origin);
+$db->exec("UPDATE pages SET is_searchable = 1 WHERE id = 1");
+$commentRoute = '/v1/pages/Especialidade_Teste/comments';
+check($auth->handle('GET', $commentRoute, [], $origin)->body['data'] === ['items' => [], 'next' => null], 'Comentários devem ter leitura pública.');
+check($auth->handle('POST', $commentRoute, [], $origin, ['body' => 'Visitante'], $initial->body['data']['csrf_token'])->status === 401,
+    'Visitante publicou comentário.');
+check($auth->handle('GET', '/v1/admin/comments', [], $origin)->status === 401, 'Histórico administrativo exige login.');
 $credentials = ['email' => 'migrated@example.test', 'password' => 'legacy-password'];
 check($auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, 'wrong')->status === 403, 'Login ignorou CSRF.');
 $login = $auth->handle('POST', '/v1/auth/login', [], $origin, $credentials, $initial->body['data']['csrf_token']);
@@ -309,6 +316,44 @@ check($auth->handle('GET', $slug, [], $origin)->status === 200, 'Leitor deve pod
 check($auth->handle('GET', $slug . '/editor', [], $origin)->status === 403, 'Leitor abriu o editor.');
 check($auth->handle('PUT', $slug, [], $origin, $change, $csrf)->status === 403, 'Leitor alterou o artigo.');
 check($auth->handle('POST', $slug . '/restore', [], $origin, ['revision' => 1], $csrf)->status === 403, 'Leitor restaurou uma revisão.');
+$created = $auth->handle('POST', $commentRoute, [], $origin, ['body' => 'Versão inicial'], $csrf);
+check($created->status === 200 && str_starts_with(end($subjects), '[comment][new]'), 'Leitor deve poder comentar e gerar log.');
+$commentId = $created->body['data']['id'];
+check($auth->handle('POST', $commentRoute, [], $origin, ['action' => 'update', 'id' => $commentId, 'body' => 'Versão editada'], 'wrong')->status === 403,
+    'Edição de comentário ignorou CSRF.');
+check($auth->handle('POST', $commentRoute, [], $origin, ['action' => 'update', 'id' => $commentId, 'body' => 'Versão editada'], $csrf)->status === 200
+    && str_starts_with(end($subjects), '[comment][update]'), 'Edição deve salvar e gerar log.');
+$editedComment = $auth->handle('GET', $commentRoute, [], $origin)->body['data']['items'][0];
+check($editedComment['edited'] && $editedComment['body'] === 'Versão editada' && !array_key_exists('history', $editedComment),
+    'Leitura comum deve marcar edição sem expor versões anteriores.');
+check($auth->handle('GET', '/v1/admin/comments', [], $origin)->status === 403, 'Leitor acessou histórico administrativo.');
+
+$db->exec("INSERT INTO users (id, name, email, password_hash, public_id, role, is_active)
+    VALUES (95, 'Resposta', 'reply@example.test', '', REPEAT('e', 32), 'admin', 1)");
+$commentMails = [];
+$commentMailer = new MDAWiki\WikiMail($authConfig,
+    static function (string $to, string $subject, string $html) use (&$commentMails): void {
+        $commentMails[] = [$to, $subject, $html];
+    });
+$commentService = new MDAWiki\PageComments(new MDAWiki\Database($db), $authConfig, $commentMailer);
+$respondent = ['ID' => 95, 'role' => 'admin', 'NOME' => 'Resposta', 'APELIDO' => 'Resposta'];
+$reply = $commentService->write('Especialidade_Teste', ['parent_id' => $commentId, 'body' => '<b>Resposta</b>'], $respondent);
+check(count($commentMails) === 2 && $commentMails[1][0] === 'migrated@example.test'
+    && str_contains($commentMails[1][2], '#comentario-' . $reply['id'])
+    && str_contains($commentMails[1][2], '&lt;b&gt;Resposta&lt;/b&gt;'), 'A resposta deve avisar o autor com link direto e texto seguro.');
+$thread = $commentService->list('Especialidade_Teste', [], null)['items'][0];
+check($thread['replies'][0]['plus'] && !$thread['can_edit'], 'Leitura pública deve exibir o selo sem permissões de edição.');
+check($auth->handle('POST', $commentRoute, [], $origin, ['action' => 'delete', 'id' => $commentId], $csrf)->status === 200
+    && str_starts_with(end($subjects), '[comment][delete]'), 'Exclusão deve gerar log.');
+$thread = $commentService->list('Especialidade_Teste', [], null)['items'][0];
+check($thread['deleted'] && $thread['body'] === null && $thread['replies'][0]['id'] === $reply['id'], 'Exclusão deve preservar respostas visíveis.');
+$commentService->write('Especialidade_Teste', ['action' => 'delete', 'id' => $reply['id']], $respondent);
+check(!$commentService->list('Especialidade_Teste', [], null)['items'], 'Comentários excluídos sem respostas visíveis devem ficar ocultos.');
+$db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
+$adminComments = $auth->handle('GET', '/v1/admin/comments', [], $origin)->body['data']['items'];
+check(count($adminComments) === 2 && $adminComments[1]['deleted_at'] && $adminComments[1]['history'][0]['comment'] === 'Versão inicial',
+    'Admin deve consultar textos excluídos e histórico de edições.');
+$db->exec("DELETE FROM users WHERE id = 95");
 $db->exec("UPDATE users SET role = 'user' WHERE id = 100");
 $saved = $auth->handle('PUT', $slug, [], $origin, $change, $csrf);
 check($saved->status === 200, 'Salvamento do artigo migrado falhou.');

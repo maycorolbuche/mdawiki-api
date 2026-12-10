@@ -61,6 +61,16 @@ final class WikiMail
         $this->optional(implode(',', $recipients), $subject, $content);
     }
 
+    public function commentReply(string $recipient, string $article, string $author, string $body, string $path): void
+    {
+        $excerpt = mb_strimwidth($body, 0, 300, '…', 'UTF-8');
+        $url = rtrim($this->config['frontend_url'], '/') . $path;
+        $content = '<p>' . self::escape($author . ' respondeu ao seu comentário em ' . $article . '.') . '</p>'
+            . '<blockquote>' . nl2br(self::escape($excerpt)) . '</blockquote>'
+            . '<p><a href="' . self::escape($url) . '">Ver resposta na MDAWiki</a></p>';
+        $this->optional($recipient, 'Você recebeu uma resposta na MDAWiki', $content);
+    }
+
     private function optional(string $to, string $subject, string $content, string $bcc = '', string $originalTo = ''): void
     {
         $body = $this->layout($subject, $content);
