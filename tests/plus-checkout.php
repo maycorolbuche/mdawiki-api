@@ -25,52 +25,60 @@ $config = ['app_env' => 'development', 'frontend_url' => 'https://dev.example.te
 check(!PlusCheckout::enabled(['app_env' => 'production'] + $config), 'Produção não pode abrir checkout de teste.');
 $payments = [];
 $references = [];
-$transport = function (string $path, ?array $body) use (&$payments, &$references): array {
+$transport = function (string $path, ?array $body, ?string $key) use (&$payments, &$references): array {
     if ($path === '/users/me') return ['id' => 42, 'tags' => ['test_user']];
-    if ($path === '/checkout/preferences') {
-        check($body['items'][0]['unit_price'] === 19.90, 'Valor deve vir do plano.');
-        check(str_contains($body['back_urls']['success'], '/p/plus?pedido='), 'Retorno deve apontar ao perfil.');
+    if ($path === '/v1/orders') {
+        check($body['items'][0]['unit_price'] === '19.90' && $body['total_amount'] === '19.90', 'Valor deve vir do plano.');
+        check($body['payer']['email'] === 'plus@example.test', 'Usar e-mail da sessão.');
+        check(preg_match('/^[a-f0-9-]{36}$/D', $key ?? '') === 1, 'Criar order com chave de idempotência.');
+        check(str_contains($body['config']['online']['success_url'], '/p/plus?pedido='), 'Retorno deve apontar ao perfil.');
         $references[] = $body['external_reference'];
-        return ['init_point' => 'https://www.mercadopago.com.br/checkout/fixture'];
+        return [
+            'id' => 'ORDTST000000000' . count($references), 'type' => 'online', 'user_id' => '42',
+            'external_reference' => $body['external_reference'], 'currency' => 'BRL',
+            'checkout_url' => 'https://www.mercadopago.com.br/checkout/fixture',
+        ];
     }
     return $payments[basename($path)];
 };
 $checkout = new PlusCheckout($db, $config, $transport);
 check(count($checkout->dashboard(1)['plans']) === 1, 'Expor apenas plano disponível e precificado.');
-for ($i = 0; $i < 2; $i++) $checkout->start(1, 'plus-3m');
+for ($i = 0; $i < 2; $i++) $checkout->start(1, 'plus@example.test', 'plus-3m');
 check(!$checkout->dashboard(2)['orders'], 'Usuário não pode ver a compra alheia.');
 
-$notify = static function (string $id) use ($checkout): void {
+$notify = static function (string $id, bool $lowercase = false) use ($checkout): void {
     $timestamp = (string) time();
-    $digest = hash_hmac('sha256', "id:$id;request-id:fixture;ts:$timestamp;", 'fixture-secret');
+    $digest = hash_hmac('sha256', "id:" . ($lowercase ? strtolower($id) : $id) . ";request-id:fixture;ts:$timestamp;", 'fixture-secret');
     $checkout->webhook($id, 'fixture', "ts=$timestamp,v1=$digest");
 };
 try {
-    $checkout->webhook('101', 'fixture', 'ts=123,v1=invalida');
+    $checkout->webhook('ORDTST0000000001', 'fixture', 'ts=123,v1=invalida');
     throw new RuntimeException('Assinatura falsa foi aceita.');
 } catch (HttpError $error) {
     check($error->status === 401, 'Assinatura falsa deve retornar 401.');
 }
-$payments['101'] = [
-    'id' => 101, 'external_reference' => $references[0], 'status' => 'pending',
-    'live_mode' => true, 'collector_id' => 42, 'transaction_amount' => 19.90, 'currency_id' => 'BRL',
+$payments['ORDTST0000000001'] = [
+    'id' => 'ORDTST0000000001', 'external_reference' => $references[0], 'status' => 'pending',
+    'type' => 'online', 'user_id' => 42, 'total_amount' => '19.90', 'total_paid_amount' => '0.00', 'currency' => 'BRL',
 ];
-$notify('101');
+$notify('ORDTST0000000001');
 check($checkout->dashboard(1)['orders'][1]['starts_at'] === null, 'Pagamento pendente não concede acesso.');
-$payments['101']['status'] = 'approved';
-$payments['101']['transaction_amount'] = 10;
-$notify('101');
+$payments['ORDTST0000000001']['status'] = 'processed';
+$payments['ORDTST0000000001']['status_detail'] = 'accredited';
+$payments['ORDTST0000000001']['total_paid_amount'] = '10.00';
+$notify('ORDTST0000000001');
 check($checkout->dashboard(1)['orders'][1]['status'] === 'pending', 'Valor divergente não concede acesso.');
-$payments['101']['transaction_amount'] = 19.90;
-$notify('101');
-$notify('101');
-$payments['102'] = ['id' => 102, 'external_reference' => $references[1]] + $payments['101'];
-$notify('102');
+$payments['ORDTST0000000001']['total_paid_amount'] = '19.90';
+$notify('ORDTST0000000001');
+$notify('ORDTST0000000001', true);
+$payments['ORDTST0000000002'] = ['id' => 'ORDTST0000000002', 'external_reference' => $references[1]] + $payments['ORDTST0000000001'];
+$notify('ORDTST0000000002');
 [$renewal, $first] = $checkout->dashboard(1)['orders'];
 check($first['status'] === 'approved' && $first['ends_at'] === $renewal['starts_at'], 'Renovação deve continuar a vigência.');
 check((int) $pdo->query('SELECT COUNT(*) FROM plus_periods')->fetchColumn() === 2, 'Repetição não pode adicionar vigência.');
-$payments['101']['status'] = 'refunded';
-$notify('101');
+$payments['ORDTST0000000001']['status'] = 'refunded';
+$payments['ORDTST0000000001']['status_detail'] = 'refunded';
+$notify('ORDTST0000000001');
 [$unchanged, $refunded] = $checkout->dashboard(1)['orders'];
 check($refunded['status'] === 'refunded' && $refunded['revoked_at'] !== null
     && $unchanged['starts_at'] === $renewal['starts_at'], 'Estorno deve revogar apenas seu período.');
