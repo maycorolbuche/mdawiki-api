@@ -365,10 +365,19 @@ $exportPage = $db->prepare("INSERT INTO pages (identifier, slug, title, source, 
 $exportLink = $db->prepare('INSERT INTO page_categories (page_id, category_id, position) VALUES (?, ?, 1)');
 $exportPage->execute(['especialidade-publica-exportacao', 'Especialidade-Publica-Exportacao',
     'Especialidade pública', 'Texto com <tag> & acentuação', 1]);
-$exportLink->execute([(int) $db->lastInsertId(), $exportCategory]);
+$template = $db->prepare('INSERT INTO page_templates (page_id, template, meta) VALUES (?, ?, ?)');
+$visibleHonor = (int) $db->lastInsertId();
+$exportLink->execute([$visibleHonor, $exportCategory]);
+$template->execute([$visibleHonor, 'pathfinder_honor', json_encode(['area_code' => 'EN', 'code' => '17', 'master' => true])]);
 $exportPage->execute(['especialidade-oculta-exportacao', 'Especialidade-Oculta-Exportacao',
     'Especialidade oculta', 'Privado', 0]);
+$hiddenHonor = (int) $db->lastInsertId();
+$exportLink->execute([$hiddenHonor, $exportCategory]);
+$template->execute([$hiddenHonor, 'pathfinder_honor', json_encode(['area_code' => 'EN', 'code' => '18'])]);
+$exportPage->execute(['especialidade-sem-template', 'Especialidade-Sem-Template', 'Sem template', 'Texto', 1]);
 $exportLink->execute([(int) $db->lastInsertId(), $exportCategory]);
+$exportPage->execute(['habilidade-aventureiros', 'Habilidade-Aventureiros', 'Habilidade de Aventureiros', 'Aventureiros', 1]);
+$template->execute([(int) $db->lastInsertId(), 'adventurer_honor', json_encode(['area_code' => 'AM', 'code' => '9'])]);
 $db->exec("UPDATE users SET role = 'user' WHERE id = 100");
 $db->exec("UPDATE plus_orders SET approved_at = UTC_TIMESTAMP() WHERE id = 1");
 $db->exec("UPDATE plus_periods SET revoked_at = NULL, starts_at = UTC_TIMESTAMP() - INTERVAL 1 DAY,
@@ -379,14 +388,27 @@ $xmlExport = $auth->handle('GET', $exportRoute, ['format' => 'xml'], $origin);
 $pages = json_decode($jsonExport->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
 check($jsonExport->status === 200 && $jsonExport->headers['Cache-Control'] === 'private, no-store'
     && $jsonExport->headers['Content-Disposition'] === 'attachment; filename="mdawiki-especialidades.json"'
-    && count($pages) === 1 && $pages[0]['markdown'] === 'Texto com <tag> & acentuação',
+    && count($pages) === 1 && $pages[0]['markdown'] === 'Texto com <tag> & acentuação'
+    && $pages[0]['meta']['area_code'] === 'EN' && $pages[0]['meta']['master'] === true,
     'Exportação JSON deve incluir conteúdo público, sem páginas ocultas.');
 $xml = new DOMDocument();
 check($xmlExport->status === 200 && $xml->loadXML($xmlExport->rawBody ?? '')
-    && $xml->getElementsByTagName('markdown')->item(0)?->textContent === $pages[0]['markdown'],
+    && $xml->getElementsByTagName('markdown')->item(0)?->textContent === $pages[0]['markdown']
+    && $xml->getElementsByTagName('meta')->item(0)?->getElementsByTagName('master')->item(0)?->textContent === 'true',
     'A exportação XML deve codificar corretamente o conteúdo Markdown.');
 check($auth->handle('GET', $exportRoute, ['format' => 'csv'], $origin)->status === 422,
     'A API deve rejeitar formatos fora do catálogo.');
+$adventurersRoute = '/v1/developer-materials/especialidades-aventureiros';
+$adventurersJson = $auth->handle('GET', $adventurersRoute, ['format' => 'json'], $origin);
+$adventurers = json_decode($adventurersJson->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
+check($adventurersJson->status === 200 && count($adventurers) === 1 && $adventurers[0]['slug'] === 'Habilidade-Aventureiros'
+    && $adventurers[0]['meta']['code'] === '9' && $adventurers[0]['meta']['is_obsolete'] === false,
+    'A exportação de Aventureiros deve usar apenas o template adventurer_honor.');
+$adventurersXml = $auth->handle('GET', $adventurersRoute, ['format' => 'xml'], $origin);
+check($adventurersXml->status === 200 && $xml->loadXML($adventurersXml->rawBody ?? '')
+    && $xml->getElementsByTagName('meta')->item(0)?->getElementsByTagName('is_obsolete')->item(0)?->textContent === 'false'
+    && $adventurersXml->headers['Content-Disposition'] === 'attachment; filename="mdawiki-especialidades-aventureiros.xml"',
+    'A exportação XML de Aventureiros deve ter o nome e os metadados correspondentes.');
 $db->rollBack();
 $db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
 $adminComments = $auth->handle('GET', '/v1/admin/comments', [], $origin)->body['data']['items'];
