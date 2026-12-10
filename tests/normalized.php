@@ -357,11 +357,18 @@ $db->exec("UPDATE plus_periods SET revoked_at = UTC_TIMESTAMP() WHERE user_id = 
 check($auth->handle('GET', $exportRoute, ['format' => 'json'], $origin)->status === 403,
     'Usuário sem Plus não deve baixar diretamente pela API.');
 $db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
-$db->exec("UPDATE pages SET identifier = 'especialidades', slug = 'Especialidades' WHERE id = 201");
-$db->exec("UPDATE pages SET source = 'Texto com <tag> & acentuação' WHERE id = 1");
-$db->exec("INSERT INTO pages (id, identifier, slug, title, source, kind, is_searchable)
-    VALUES (202, 'especialidade-oculta-exportacao', 'Especialidade-Oculta-Exportacao', 'Especialidade oculta', 'Privado', 'article', 0)");
-$db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (202, 201, 1)');
+$db->exec("INSERT INTO pages (identifier, slug, title, kind, is_searchable)
+    VALUES ('especialidades', 'Especialidades', 'Especialidades', 'article', 1)");
+$exportCategory = (int) $db->lastInsertId();
+$exportPage = $db->prepare("INSERT INTO pages (identifier, slug, title, source, kind, is_searchable)
+    VALUES (?, ?, ?, ?, 'article', ?)");
+$exportLink = $db->prepare('INSERT INTO page_categories (page_id, category_id, position) VALUES (?, ?, 1)');
+$exportPage->execute(['especialidade-publica-exportacao', 'Especialidade-Publica-Exportacao',
+    'Especialidade pública', 'Texto com <tag> & acentuação', 1]);
+$exportLink->execute([(int) $db->lastInsertId(), $exportCategory]);
+$exportPage->execute(['especialidade-oculta-exportacao', 'Especialidade-Oculta-Exportacao',
+    'Especialidade oculta', 'Privado', 0]);
+$exportLink->execute([(int) $db->lastInsertId(), $exportCategory]);
 $db->exec("UPDATE users SET role = 'user' WHERE id = 100");
 $db->exec("UPDATE plus_orders SET approved_at = UTC_TIMESTAMP() WHERE id = 1");
 $db->exec("UPDATE plus_periods SET revoked_at = NULL, starts_at = UTC_TIMESTAMP() - INTERVAL 1 DAY,
