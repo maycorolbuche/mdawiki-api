@@ -82,4 +82,46 @@ $notify('ORDTST0000000001');
 [$unchanged, $refunded] = $checkout->dashboard(1)['orders'];
 check($refunded['status'] === 'refunded' && $refunded['revoked_at'] !== null
     && $unchanged['starts_at'] === $renewal['starts_at'], 'Estorno deve revogar apenas seu período.');
+$liveConfig = $config;
+$liveConfig['app_env'] = 'production';
+$liveConfig['plus_checkout']['mode'] = 'live';
+$liveConfig['plus_checkout']['token'] = 'TEST-not-live';
+check(!PlusCheckout::enabled($liveConfig), 'Modo real deve rejeitar token TEST.');
+$liveConfig['plus_checkout']['token'] = 'APP_USR-live-fixture';
+check(PlusCheckout::enabled($liveConfig), 'Configuração explícita deve habilitar checkout real.');
+$liveConfig['app_env'] = 'development';
+check(PlusCheckout::enabled($liveConfig), 'Dev deve poder testar cobrança real.');
+$liveId = 'ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9';
+$remoteLive = ['id' => $liveId, 'checkout_url' => 'https://www.mercadopago.com.br/checkout/fixture', 'user_id' => 42]
+    + $payments['ORDTST0000000002'];
+$live = new PlusCheckout($db, $liveConfig, static function (string $path, ?array $body) use (&$remoteLive, $liveId): array {
+    if ($path === '/v1/orders') {
+        $remoteLive['external_reference'] = $body['external_reference'];
+        return $remoteLive;
+    }
+    check($path === '/v1/orders/' . $liveId, 'Consultar somente o pedido real notificado.');
+    return $remoteLive;
+});
+check($live->dashboard(1)['test_mode'] === false, 'Checkout real deve remover aviso de teste.');
+$live->start(1, 'plus@example.test', 'plus-3m');
+check($db->one('SELECT source FROM plus_orders WHERE payment_reference = ?', [$liveId])['source'] === 'mercado_pago_orders_live',
+    'Armazenar origem do pedido real separadamente.');
+try {
+    $live->webhook('ORDTST0000000002', 'fixture', '');
+    throw new RuntimeException('Modo real aceitou ID de teste.');
+} catch (HttpError $error) {
+    check($error->status === 401, 'ID de teste deve ser rejeitado no modo real.');
+}
+$timestamp = (string) time();
+$digest = hash_hmac('sha256', "id:$liveId;request-id:fixture;ts:$timestamp;", 'fixture-secret');
+$liveSignature = "ts=$timestamp,v1=$digest";
+$remoteLive['user_id'] = 43;
+$live->webhook($liveId, 'fixture', $liveSignature);
+check($live->dashboard(1)['orders'][0]['status'] === 'pending', 'Pagamento de outro vendedor deve ser ignorado.');
+$remoteLive['user_id'] = 42;
+$live->webhook($liveId, 'fixture', $liveSignature);
+$live->webhook($liveId, 'fixture', $liveSignature);
+check($live->dashboard(1)['orders'][0]['status'] === 'approved'
+    && (int) $pdo->query('SELECT COUNT(*) FROM plus_periods')->fetchColumn() === 3,
+    'Pagamento real deve conceder apenas um período.');
 echo "Checkout Plus OK\n";
