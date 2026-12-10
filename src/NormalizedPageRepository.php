@@ -45,6 +45,22 @@ final class NormalizedPageRepository implements PageRepository
         return $db->one('SELECT * FROM pages WHERE identifier = ?' . ($lock ? ' FOR UPDATE' : ''), [$identifier]);
     }
 
+    public function exportCategory(string $slug): array
+    {
+        [, $identifier] = PageSlugs::fromTitle($slug, '');
+        $rows = $this->db->rows("SELECT p.slug, COALESCE(p.title, p.slug) AS title, COALESCE(p.source, '') AS markdown
+            FROM page_categories c JOIN pages category ON category.id = c.category_id
+            JOIN pages p ON p.id = c.page_id
+            WHERE category.identifier = ? AND category.is_searchable = 1 AND category.kind <> 'system'
+              AND " . self::PUBLIC_PAGE . " ORDER BY p.title, p.id", [$identifier]);
+        return array_map(fn (array $page): array => [
+            'slug' => $page['slug'],
+            'title' => html_entity_decode($page['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+            'url' => rtrim($this->frontendUrl, '/') . '/' . rawurlencode($page['slug']) . '/',
+            'markdown' => $page['markdown'],
+        ], $rows);
+    }
+
     public function find(string $slug): ?array
     {
         try {

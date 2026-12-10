@@ -288,6 +288,9 @@ $db->exec("DELETE FROM users WHERE id IN (90, 91)");
 $initial = $auth->handle('GET', '/v1/auth/session', [], $origin);
 $db->exec("UPDATE pages SET is_searchable = 1 WHERE id = 1");
 $commentRoute = '/v1/pages/Especialidade_Teste/comments';
+$exportRoute = '/v1/developer-materials/especialidades';
+check($auth->handle('GET', $exportRoute, ['format' => 'json'], $origin)->status === 401,
+    'Visitante não deve baixar exportações Plus.');
 check($auth->handle('GET', $commentRoute, [], $origin)->body['data'] === ['items' => [], 'next' => null], 'Comentários devem ter leitura pública.');
 check($auth->handle('POST', $commentRoute, [], $origin, ['body' => 'Visitante'], $initial->body['data']['csrf_token'])->status === 401,
     'Visitante publicou comentário.');
@@ -349,6 +352,28 @@ $thread = $commentService->list('Especialidade_Teste', [], null)['items'][0];
 check($thread['deleted'] && $thread['body'] === null && $thread['replies'][0]['id'] === $reply['id'], 'Exclusão deve preservar respostas visíveis.');
 $commentService->write('Especialidade_Teste', ['action' => 'delete', 'id' => $reply['id']], $respondent);
 check(!$commentService->list('Especialidade_Teste', [], null)['items'], 'Comentários excluídos sem respostas visíveis devem ficar ocultos.');
+$db->beginTransaction();
+$db->exec("UPDATE plus_periods SET revoked_at = UTC_TIMESTAMP() WHERE user_id = 100");
+check($auth->handle('GET', $exportRoute, ['format' => 'json'], $origin)->status === 403,
+    'Usuário sem Plus não deve baixar diretamente pela API.');
+$db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
+$db->exec("UPDATE pages SET identifier = 'especialidades', slug = 'Especialidades' WHERE id = 201");
+$db->exec("UPDATE pages SET source = 'Texto com <tag> & acentuação' WHERE id = 1");
+$db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (202, 201, 1)');
+$jsonExport = $auth->handle('GET', $exportRoute, ['format' => 'json'], $origin);
+$xmlExport = $auth->handle('GET', $exportRoute, ['format' => 'xml'], $origin);
+$pages = json_decode($jsonExport->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
+check($jsonExport->status === 200 && $jsonExport->headers['Cache-Control'] === 'private, no-store'
+    && $jsonExport->headers['Content-Disposition'] === 'attachment; filename="mdawiki-especialidades.json"'
+    && count($pages) === 1 && $pages[0]['markdown'] === 'Texto com <tag> & acentuação',
+    'Exportação JSON deve incluir conteúdo público, sem páginas ocultas.');
+$xml = new DOMDocument();
+check($xmlExport->status === 200 && $xml->loadXML($xmlExport->rawBody ?? '')
+    && $xml->getElementsByTagName('markdown')->item(0)?->textContent === $pages[0]['markdown'],
+    'A exportação XML deve codificar corretamente o conteúdo Markdown.');
+check($auth->handle('GET', $exportRoute, ['format' => 'csv'], $origin)->status === 422,
+    'A API deve rejeitar formatos fora do catálogo.');
+$db->rollBack();
 $db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
 $adminComments = $auth->handle('GET', '/v1/admin/comments', [], $origin)->body['data']['items'];
 check(count($adminComments) === 2 && $adminComments[1]['deleted_at'] && $adminComments[1]['history'][0]['comment'] === 'Versão inicial',
