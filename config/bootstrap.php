@@ -35,6 +35,13 @@ return [
         'api_key' => trim(getenv('OPENAI_API_KEY') ?: ''),
         'model' => trim(getenv('OPENAI_MODEL') ?: 'gpt-5-mini'),
     ],
+    'plus_checkout' => [
+        'enabled' => filter_var(getenv('PLUS_CHECKOUT_ENABLED') ?: 'false', FILTER_VALIDATE_BOOLEAN),
+        'token' => getenv('PLUS_MP_TEST_TOKEN') ?: '',
+        'secret' => getenv('PLUS_MP_WEBHOOK_SECRET') ?: '',
+        'collector' => getenv('PLUS_MP_COLLECTOR_ID') ?: '',
+        'webhook_url' => getenv('PLUS_MP_WEBHOOK_URL') ?: '',
+    ],
     'app_key' => getenv('APP_KEY') ?: '',
     'storage_dir' => getenv('STORAGE_DIR') ?: dirname(__DIR__).'/var',
     'media_driver' => getenv('MEDIA_STORAGE_DRIVER') ?: 'local',

@@ -61,3 +61,14 @@ DROP TABLE IF EXISTS plus_periods;
 DROP TABLE IF EXISTS plus_orders;
 DROP TABLE IF EXISTS plus_plans;
 ```
+
+## Checkout de teste
+
+1. Aplique `migrations/019_plus_checkout.sql` no MySQL de dev, após a migration 017.
+2. Configure o backend de dev com `APP_ENV=development`, `PLUS_CHECKOUT_ENABLED=true`, `PLUS_MP_TEST_TOKEN`, `PLUS_MP_COLLECTOR_ID` (ID do vendedor de teste), `PLUS_MP_WEBHOOK_SECRET` e `PLUS_MP_WEBHOOK_URL` (URL pública HTTPS terminando em `/v1/webhooks/mercado-pago`). Configure também `FRONTEND_URL` com o endereço do front de dev. Na aplicação Checkout Pro via Orders, ative o evento de Orders (tópico `orders_v2`) no modo de teste e cadastre a URL pública nessa configuração.
+3. Configure `price_cents` e `is_available=1` em `plus_plans` apenas no banco de dev, para os planos que devem aparecer no checkout. Nenhum preço é definido pelo código.
+4. Em **Meu perfil → Plus**, contrate com o comprador e os dados de teste do Mercado Pago. Ao retornar, use **Atualizar situação** para consultar o pedido e recarregar a vigência.
+
+A API consulta a order no provedor e exige status `processed/accredited` e valor integral antes de conceder a vigência. Pedidos criados pela API de Preferences continuam no histórico, mas não são atualizados pelo webhook de Orders. O retorno do checkout serve para identificar o pedido na tela. Uma aprovação repetida não acrescenta outro período. O reembolso integral revoga o período daquele pedido, e os períodos seguintes mantêm as datas originais nesta etapa. Divergências, pagamentos duplicados diferentes para o mesmo pedido e estornos parciais ainda precisam de conferência manual.
+
+Para tokens `APP_USR-`, a API exige que `/users/me` identifique o vendedor configurado e retorne a tag `test_user`. Em ambos os formatos de token, somente orders com ID de teste (`ORDTST`) são aceitas. Nunca use credenciais reais em dev.
