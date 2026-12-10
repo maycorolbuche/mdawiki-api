@@ -33,13 +33,13 @@ if (in_array($method,['POST','PUT'],true)) {
 if (rtrim($path, '/') === '/v1/webhooks/mercado-pago') {
     try {
         if ($method !== 'POST') throw new MDAWiki\HttpError(405, 'method_not_allowed', 'Método não permitido.');
-        if (($body['type'] ?? null) === 'payment') {
-            $paymentId = $_GET['data_id'] ?? null;
-            if (!is_string($paymentId) || $paymentId !== (string) ($body['data']['id'] ?? '')) {
+        if (($body['type'] ?? null) === 'order') {
+            $orderId = $_GET['data_id'] ?? null;
+            if (!is_string($orderId) || $orderId !== (string) ($body['data']['id'] ?? '')) {
                 throw new MDAWiki\HttpError(401, 'invalid_signature', 'Notificação inválida.');
             }
             (new MDAWiki\PlusCheckout($database(), $config))->webhook(
-                $paymentId, $_SERVER['HTTP_X_REQUEST_ID'] ?? '', $_SERVER['HTTP_X_SIGNATURE'] ?? ''
+                $orderId, $_SERVER['HTTP_X_REQUEST_ID'] ?? '', $_SERVER['HTTP_X_SIGNATURE'] ?? ''
             );
         }
         (new MDAWiki\Response(200, ['received' => true]))->send();
