@@ -25,6 +25,23 @@ final class Features
                 $this->rate->check(($auth?'auth:':'write:').$ip,$auth?20:100);
                 if ($auth) $this->rate->check('account:'.hash('sha256',strtolower(is_string($body['email'] ?? null)?$body['email']:$ip)),20);
             }
+            if ($path === '/v1/admin/comments' || preg_match('~^/v1/pages/([^/]+)/comments$~D', $path, $match)) {
+                $comments = new PageComments($this->db, $this->config, $this->notifications);
+                if ($path === '/v1/admin/comments') {
+                    $user = $this->accounts->current(true);
+                    if (($user['role'] ?? null) !== 'admin') throw new HttpError(403, 'permission_denied', 'Acesso restrito a administradores.');
+                    if ($method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
+                    $data = $comments->adminList($query);
+                } else {
+                    $slug = $this->slug(rawurldecode($match[1]));
+                    $data = match ($method) {
+                        'GET' => $comments->list($slug, $query, $this->accounts->current()),
+                        'POST' => $comments->write($slug, $body, $this->accounts->current(true)),
+                        default => throw new HttpError(405, 'method_not_allowed', 'Método não permitido.'),
+                    };
+                }
+                return new Response(200, ['data' => $data], ['Cache-Control' => 'private, no-store']);
+            }
             if (in_array($path, ['/v1/admin/statistics', '/v1/admin/files', '/v1/admin/users', '/v1/admin/pages', '/v1/admin/images', '/v1/admin/non-existent-images', '/v1/admin/non-existent-pages', '/v1/admin/disambiguations'], true)) {
                 $user = $this->accounts->current(true);
                 if (($user['role'] ?? null) !== 'admin') throw new HttpError(403, 'permission_denied', 'Acesso restrito a administradores.');
