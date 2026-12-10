@@ -362,7 +362,12 @@ $db->exec("UPDATE pages SET source = 'Texto com <tag> & acentuação' WHERE id =
 $db->exec("INSERT INTO pages (id, identifier, slug, title, source, kind, is_searchable)
     VALUES (202, 'especialidade-oculta-exportacao', 'Especialidade-Oculta-Exportacao', 'Especialidade oculta', 'Privado', 'article', 0)");
 $db->exec('INSERT INTO page_categories (page_id, category_id, position) VALUES (202, 201, 1)');
+$db->exec("UPDATE users SET role = 'user' WHERE id = 100");
+$db->exec("UPDATE plus_orders SET approved_at = UTC_TIMESTAMP() WHERE id = 1");
+$db->exec("UPDATE plus_periods SET revoked_at = NULL, starts_at = UTC_TIMESTAMP() - INTERVAL 1 DAY,
+    ends_at = UTC_TIMESTAMP() + INTERVAL 1 DAY WHERE order_id = 1");
 $jsonExport = $auth->handle('GET', $exportRoute, ['format' => 'json'], $origin);
+$db->exec("UPDATE users SET role = 'admin' WHERE id = 100");
 $xmlExport = $auth->handle('GET', $exportRoute, ['format' => 'xml'], $origin);
 $pages = json_decode($jsonExport->rawBody ?? '', true, flags: JSON_THROW_ON_ERROR)['pages'];
 check($jsonExport->status === 200 && $jsonExport->headers['Cache-Control'] === 'private, no-store'
