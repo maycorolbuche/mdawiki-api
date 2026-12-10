@@ -61,3 +61,14 @@ DROP TABLE IF EXISTS plus_periods;
 DROP TABLE IF EXISTS plus_orders;
 DROP TABLE IF EXISTS plus_plans;
 ```
+
+## Checkout de teste
+
+1. Aplique `migrations/019_plus_checkout.sql` no MySQL de dev, após a migration 017.
+2. Configure o backend de dev com `APP_ENV=development`, `PLUS_CHECKOUT_ENABLED=true`, `PLUS_MP_TEST_TOKEN`, `PLUS_MP_COLLECTOR_ID` (ID do vendedor de teste), `PLUS_MP_WEBHOOK_SECRET` e `PLUS_MP_WEBHOOK_URL` (URL pública HTTPS terminando em `/v1/webhooks/mercado-pago`). Configure também `FRONTEND_URL` com o endereço do front de dev. Cadastre o webhook de pagamentos no ambiente de teste da aplicação do Mercado Pago.
+3. Configure `price_cents` e `is_available=1` em `plus_plans` apenas no banco de dev, para os planos que devem aparecer no checkout. Nenhum preço é definido pelo código.
+4. Em **Meu perfil → Plus**, contrate com o comprador e os dados de teste do Mercado Pago. Ao retornar, use **Atualizar situação** para consultar o pedido e recarregar a vigência.
+
+A API usa os dados do pagamento consultado no provedor para conceder a vigência. O retorno do checkout serve para identificar o pedido na tela. Uma aprovação repetida não acrescenta outro período. Estorno integral ou contestação revoga o período daquele pedido, e os períodos seguintes mantêm as datas originais nesta etapa. Divergências, pagamentos duplicados diferentes para o mesmo pedido e estornos parciais ainda precisam de conferência manual.
+
+Para tokens `APP_USR-`, a API exige que `/users/me` identifique o vendedor configurado e retorne a tag `test_user`. Tokens `TEST-` usam a URL de sandbox. Nunca use credenciais reais em dev.

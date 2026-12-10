@@ -18,7 +18,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_mysql, pdo_sqlite, mbstring, dom, gd, intl
+          extensions: curl, pdo_mysql, pdo_sqlite, mbstring, dom, gd, intl
       - run: find config src public tests bin -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php tests/run.php
       - run: php tests/admin-files.php
@@ -39,3 +39,4 @@ jobs:
           DB_USERNAME: root
           DB_PASSWORD: test
       - run: php tests/normalized.php
+      - run: php tests/plus-checkout.php

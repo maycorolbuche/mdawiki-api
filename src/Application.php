@@ -44,7 +44,7 @@ final class Application
         if ($method === 'OPTIONS') {
             return new Response(204, [], $headers + ['Access-Control-Allow-Methods' => 'GET, POST, PUT, OPTIONS', 'Access-Control-Allow-Headers' => 'Accept, Content-Type, X-CSRF-Token']);
         }
-        $featureRoute = ($method === 'GET' && in_array($path, ['/v1/auth/session', '/v1/profile'], true))
+        $featureRoute = ($method === 'GET' && in_array($path, ['/v1/auth/session', '/v1/profile', '/v1/plus'], true))
             || ($method === 'PUT' && $path === '/v1/profile')
             || ($method === 'POST' && in_array($path, ['/v1/auth/login', '/v1/auth/logout', '/v1/auth/register', '/v1/auth/activate', '/v1/auth/resend', '/v1/auth/forgot', '/v1/auth/reset'], true))
             || ($method === 'GET' && preg_match('~^/v1/view/[^/]+$~D', $path))
@@ -56,7 +56,7 @@ final class Application
         $aiRoute = $method === 'POST' && $path === '/v1/ai/page-suggestion';
         $featureRoute = $featureRoute || $pageActionRoute || $aiRoute
             || ($method === 'GET' && preg_match('~^/v1/public-users/[a-f0-9]{32}$~D', $path))
-            || ($method === 'POST' && in_array($path, ['/v1/profile/password', '/v1/profile/email', '/v1/profile/photo', '/v1/visits'], true))
+            || ($method === 'POST' && in_array($path, ['/v1/plus', '/v1/profile/password', '/v1/profile/email', '/v1/profile/photo', '/v1/visits'], true))
             || (in_array($method, ['GET', 'PUT'], true) && preg_match('~^/v1/images/[^/]+$~D', $path));
         if ($path === '/v1/statistics') {
             return new Response(404, ['error' => ['code' => 'route_not_found', 'message' => 'Rota não encontrada.']], $headers);

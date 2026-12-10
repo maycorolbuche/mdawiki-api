@@ -30,5 +30,26 @@ if (in_array($method,['POST','PUT'],true)) {
     try { $body=json_decode($raw,true,32,JSON_THROW_ON_ERROR);if (!is_array($body)) throw new JsonException(); }
     catch (JsonException $e) { (new MDAWiki\Response(400,['error'=>['code'=>'invalid_json','message'=>'JSON inválido.']]))->send();exit; }
 }
+if (rtrim($path, '/') === '/v1/webhooks/mercado-pago') {
+    try {
+        if ($method !== 'POST') throw new MDAWiki\HttpError(405, 'method_not_allowed', 'Método não permitido.');
+        if (($body['type'] ?? null) === 'payment') {
+            $paymentId = $_GET['data_id'] ?? null;
+            if (!is_string($paymentId) || $paymentId !== (string) ($body['data']['id'] ?? '')) {
+                throw new MDAWiki\HttpError(401, 'invalid_signature', 'Notificação inválida.');
+            }
+            (new MDAWiki\PlusCheckout($database(), $config))->webhook(
+                $paymentId, $_SERVER['HTTP_X_REQUEST_ID'] ?? '', $_SERVER['HTTP_X_SIGNATURE'] ?? ''
+            );
+        }
+        (new MDAWiki\Response(200, ['received' => true]))->send();
+    } catch (MDAWiki\HttpError $error) {
+        (new MDAWiki\Response($error->status, ['error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]]))->send();
+    } catch (Throwable $error) {
+        error_log('MDAWiki: falha ao processar notificação Plus (' . get_class($error) . ').');
+        (new MDAWiki\Response(503, ['error' => ['code' => 'checkout_unavailable', 'message' => 'Falha temporária.']]))->send();
+    }
+    exit;
+}
 $app->handle($method, rtrim($path, '/') ?: '/', $_GET, $_SERVER['HTTP_ORIGIN'] ?? '',$body,$_SERVER['HTTP_X_CSRF_TOKEN'] ?? '',$_SERVER['REMOTE_ADDR'] ?? 'unknown')->send();
 
