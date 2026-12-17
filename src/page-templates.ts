@@ -7,7 +7,7 @@ const fields = {
 } as const;
 const positionFields = ["title", "start_date", "end_date", "predecessor", "successor"];
 const pathfinderAreas = ["HM", "CS", "EN", "AR", "AP", "HD", "AM", "AM-EB", "AA", "AD"];
-const adventurerAreas = ["AM", "AE", "AR", "EN", "HD"];
+const adventurerAreas = ["AM", "AC", "AE", "AR", "EN", "HD"];
 type TemplateName = keyof typeof fields;
 
 export function phpTrim(value: string) {
