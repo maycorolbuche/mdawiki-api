@@ -1112,7 +1112,7 @@ foreach (['pathfinder_honor', 'adventurer_honor'] as $kind) {
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,
         ['source' => '', 'format' => 'markdown', 'templates' => [['template' => $kind, 'meta' => $meta]]], $csrf);
     $html = $preview->body['data']['html'] ?? '';
-    check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 1),
+    check($preview->status === 200 && substr_count($html, '<td>-</td>') === ($kind === 'pathfinder_honor' ? 4 : 2),
         'Campos opcionais vazios devem aparecer com hífen.');
     $withoutIcon = array_replace($meta, ['icon' => '']);
     $preview = $auth->handle('POST', $templatePage . '/preview', [], $origin,

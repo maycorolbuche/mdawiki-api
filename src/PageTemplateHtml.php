@@ -60,6 +60,10 @@ final class PageTemplateHtml
             array_push($headings, 'Ano', 'Instituição de Origem');
             array_push($values, $meta['year'], $meta['origin_institution']);
         }
+        if ($adventurer) {
+            $headings[] = 'Instituição de Origem';
+            $values[] = $meta['origin_institution'] ?? '';
+        }
         $cells = static function (array $values): string {
             return implode('', array_map(static fn (string $value): string => '<td>'
                 . htmlspecialchars($value === '' ? '-' : $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</td>', $values));
