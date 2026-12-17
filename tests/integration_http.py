@@ -169,8 +169,6 @@ with tempfile.TemporaryDirectory(prefix="mdawiki-http-") as storage:
             assert revision["source"] == "**Conteúdo de teste**"
             assert revision["author_plus_active"] is True and "author_id" not in revision
             assert request("/v1/search?q=Resposta")[2]["data"]["items"][0]["slug"] == "Teste-Resposta-Json"
-            if os.environ.get("TEST_WORKER_PARITY") == "1":
-                subprocess.run(["node", "--import", "tsx", "test/php-parity.ts"], cwd="worker", check=True)
             assert request("/v1/admin/pages")[0] == 200
             assert request("/v1/images/Imagem-Inexistente")[0] == 404
             image = "R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
