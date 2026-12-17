@@ -10,7 +10,7 @@ final class PageTemplates
         'adventurer_honor' => ['area_code', 'code', 'icon', 'origin_institution', 'is_obsolete'],
         'person' => ['photo', 'birth_date', 'death_date', 'positions'],
     ];
-    private const ADVENTURER_AREAS = ['AM', 'AE', 'AR', 'EN', 'HD'];
+    private const ADVENTURER_AREAS = ['AM', 'AC', 'AE', 'AR', 'EN', 'HD'];
     private const PATHFINDER_AREAS = ['HM', 'CS', 'EN', 'AR', 'AP', 'HD', 'AM', 'AM-EB', 'AA', 'AD'];
     private const POSITION_FIELDS = ['title', 'start_date', 'end_date', 'predecessor', 'successor'];
 
