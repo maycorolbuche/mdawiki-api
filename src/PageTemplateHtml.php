@@ -5,8 +5,10 @@ namespace MDAWiki;
 
 final class PageTemplateHtml
 {
+    private const HEALTH_SCIENCE_COLORS = ['#391868', '#FFF', '#6C3F92'];
+
     private const PATHFINDER = [
-        'HM' => ['#1E90FF', '#FFF', '#00BFFF'], 'CS' => ['#391868', '#FFF', '#6C3F92'],
+        'HM' => ['#1E90FF', '#FFF', '#00BFFF'], 'CS' => self::HEALTH_SCIENCE_COLORS,
         'EN' => ['#DCDCDC', '#000', '#F8F8FF'], 'AR' => ['#003300', '#FFF', '#006600'],
         'AP' => ['#B80000', '#FFF', '#FF0000'], 'HD' => ['#D4652E', '#FFF', '#F17F1F'],
         'AM' => ['#101F5B', '#FFF', '#25408F'], 'AM-EB' => ['#468572', '#FFF', '#6EAF9C'],
@@ -14,6 +16,7 @@ final class PageTemplateHtml
     ];
     private const ADVENTURER = [
         'AM' => ['#0050b2', '#FFF', '#2889FF', 'Artes Manuais'],
+        'AC' => [...self::HEALTH_SCIENCE_COLORS, 'Atividades Comunitárias'],
         'AE' => ['#EDEDED', '#000', '#F8F8FF', 'Atividades Espirituais'],
         'AR' => ['#B80000', '#FFF', '#FF0000', 'Atividades Recreativas'],
         'EN' => ['#003300', '#FFF', '#006600', 'Estudos da Natureza'],
