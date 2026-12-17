@@ -6,8 +6,6 @@ import { mysqlSearch, type SearchBackend } from "../src/search";
 const base = "http://127.0.0.1:8089";
 const origin = "https://site.mda.wiki.br";
 const env = {
-  PHP_ORIGIN: "https://php.invalid",
-  NATIVE_SEARCH: "true",
   ALLOWED_ORIGINS: origin,
   MEDIA_PUBLIC_URL: base + "/media",
   HYPERDRIVE: {
@@ -33,7 +31,7 @@ for (const query of ["q=Resposta", "q=Resposta&limit=1&offset=1", "q=a%C3%A7%C3%
   const request = new Request(base + "/v1/search?" + query, { headers: { Origin: origin } });
   const [legacy, worker] = await Promise.all([
     fetch(request),
-    handle(request, env, () => { throw new Error("Unexpected PHP fallback: " + query); }, backend),
+    handle(request, env, backend),
   ]);
   assert.equal(worker.status, legacy.status, query);
   for (const name of ["content-type", "cache-control", "vary", "access-control-allow-origin",
@@ -54,9 +52,7 @@ for (const path of [
   const request = new Request(base + path, { headers: { Origin: origin } });
   const [php, worker] = await Promise.all([
     fetch(request),
-    handle(request, { ...env, NATIVE_PUBLIC_CATALOG: "true" }, () => {
-      throw new Error("Unexpected PHP fallback: " + path);
-    }),
+    handle(request, env),
   ]);
   assert.equal(worker.status, php.status, path);
   const original = await php.json() as { data?: Record<string, unknown> };

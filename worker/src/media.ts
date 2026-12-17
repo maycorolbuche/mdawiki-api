@@ -8,6 +8,20 @@ const types: Readonly<Record<string, string>> = {
 };
 const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90" viewBox="0 0 120 90"><title>Sem imagem</title><rect width="120" height="90" rx="6" fill="#edf0f4"/><g stroke="#64748b" stroke-width="3" fill="none"><rect x="36" y="14" width="48" height="36" rx="3"/><path d="m37 44 13-12 9 8 8-11 16 15"/><circle cx="72" cy="23" r="3"/></g><text x="60" y="72" fill="#334155" font-size="13" font-family="sans-serif" text-anchor="middle">Sem imagem</text></svg>';
 
+export function validMediaKey(key: string) {
+  return !/[\x00-\x1f\x7f\\]/.test(key) && !key.split("/").some(part => part === "" || part === "." || part === "..");
+}
+
+export function mediaContentType(key: string) {
+  const file = key.split("/").at(-1) ?? "";
+  const extension = file.includes(".") ? (file.split(".").at(-1) ?? "").toLowerCase() : "";
+  return Object.hasOwn(types, extension) ? types[extension] : null;
+}
+
+export function managedMediaKey(key: string) {
+  return validMediaKey(key) && /^(?:articles|users|wiki|wiki_mini|wiki_cp)\/[^/]+$/.test(key) && mediaContentType(key) !== null;
+}
+
 export async function serveMedia(path: string, bucket: Pick<R2Bucket, "get">,
   canServeArticle: (key: string) => Promise<boolean>, head: boolean) {
   const headers = new Headers({ "X-Content-Type-Options": "nosniff" });
@@ -22,10 +36,8 @@ export async function serveMedia(path: string, bucket: Pick<R2Bucket, "get">,
   } catch {
     return new Response(null, { status: 404 });
   }
-  const name = key.split("/").at(-1) ?? "";
-  const extension = name.includes(".") ? (name.split(".").at(-1) ?? "").toLowerCase() : "";
-  if (!Object.hasOwn(types, extension) || /[\x00-\x1f\x7f\\]/.test(key) ||
-    key.split("/").some(part => part === "" || part === "." || part === "..")) {
+  const type = mediaContentType(key);
+  if (!type || !validMediaKey(key)) {
     return new Response(null, { status: 404 });
   }
   try {
@@ -35,7 +47,7 @@ export async function serveMedia(path: string, bucket: Pick<R2Bucket, "get">,
     const object = await bucket.get(key);
     if (!object) return new Response(null, { status: 404 });
     if (head) await object.body.cancel();
-    headers.set("Content-Type", types[extension]);
+    headers.set("Content-Type", type);
     headers.set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
     return new Response(head ? null : object.body, { headers });

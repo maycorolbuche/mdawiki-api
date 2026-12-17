@@ -1,15 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { Buffer } from "node:buffer";
 import type { Connection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import type { AuthState, SessionState } from "./auth-state";
+import type { AuthState, EmailChange, SessionState } from "./auth-state";
 import { equal, passwordFingerprint, passwordHash, verifyPassword } from "./password";
 
 export class AccountError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+  constructor(readonly status: number, readonly code: string, message: string,
+    readonly context: Record<string, unknown> = {}) { super(message); }
 }
 
 export interface AccountConfig {
   APP_KEY?: string;
+  SESSION_SECURE?: string;
   MEDIA_PUBLIC_URL?: string;
   AUTH_STATE: DurableObjectNamespace<AuthState>;
 }
@@ -17,7 +19,7 @@ export interface AccountConfig {
 function nowSeconds() { return Math.floor(Date.now() / 1000); }
 function randomId() { return randomBytes(32).toString("hex"); }
 function utc(value: Date) { return value.toISOString().slice(0, 19).replace("T", " "); }
-function localTime(value: Date) {
+export function localTime(value: Date) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
     timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
@@ -26,7 +28,7 @@ function localTime(value: Date) {
 }
 
 async function readAccount(db: Connection, field: "id" | "email", value: string | number) {
-  const predicate = field === "id" ? "id = ?" : "email = CONVERT(? USING utf8mb4)";
+  const predicate = field === "id" ? "id = ?" : "email = (CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci)";
   const [rows] = await db.query<RowDataPacket[]>(`
     SELECT id AS ID, email AS EMAIL, password_hash AS SENHA, public_id AS PUBLIC_ID,
       name AS NOME, display_name AS APELIDO, role, CASE role WHEN 'reader' THEN 0 WHEN 'admin' THEN 5 ELSE 1 END AS NIVEL,
@@ -63,8 +65,7 @@ async function plusStatus(db: Connection, user: RowDataPacket) {
 }
 
 export async function openSession(db: Connection, env: AccountConfig, request: Request) {
-  // A distinct cookie permits legacy PHP traffic to coexist until all authenticated routes are native.
-  const name = "mdawiki_worker_session";
+  const name = "mdawiki_session";
   const cookie = new RegExp("(?:^|;\\s*)" + name + "=(w1_[a-f0-9]{64})(?:;|$)").exec(request.headers.get("Cookie") ?? "")?.[1];
   const namespace = env.AUTH_STATE;
   const stub = (key: string) => namespace.getByName(key);
@@ -72,9 +73,9 @@ export async function openSession(db: Connection, env: AccountConfig, request: R
   let id = saved && cookie ? cookie : null;
   let state: SessionState = saved ?? { csrf: randomId() };
   let setCookie: string | undefined;
-  const secure = new URL(request.url).protocol === "https:";
+  const secure = env.SESSION_SECURE === "true" || (env.SESSION_SECURE !== "false" && new URL(request.url).protocol === "https:");
 
-  async function rotate(session: SessionState, remember = false) {
+  async function rotate(session: SessionState, remember = 0) {
     const old = id;
     const fresh = "w1_" + randomId();
     await stub(fresh).create(session);
@@ -84,7 +85,7 @@ export async function openSession(db: Connection, env: AccountConfig, request: R
     }
     id = fresh;
     state = session;
-    setCookie = `${name}=${id}; Path=/; HttpOnly; SameSite=${secure ? "None" : "Lax"}${secure ? "; Secure" : ""}${remember ? "; Max-Age=2592000" : ""}`;
+    setCookie = `${name}=${id}; Path=/; HttpOnly; SameSite=${secure ? "None" : "Lax"}${secure ? "; Secure" : ""}${remember > 0 ? "; Max-Age=" + remember : ""}`;
   }
 
   async function current() {
@@ -106,11 +107,17 @@ export async function openSession(db: Connection, env: AccountConfig, request: R
     return { user: user ? profile(user) : null, csrf_token: state.csrf, plus: user ? await plusStatus(db, user) : null };
   }
 
-  async function enforceWrite(body: Record<string, unknown>) {
+  async function enforceWrite(body: Record<string, unknown>, auth = true) {
     if (!saved || !equal(state.csrf, request.headers.get("X-CSRF-Token") ?? "")) {
       throw new AccountError(403, "csrf_failed", "Sessão expirada. Atualize a página e tente novamente.");
     }
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    if (!auth) {
+      if (!await stub("rate:write:" + passwordFingerprint(ip)).attempt(100)) {
+        throw new AccountError(429, "rate_limited", "Muitas tentativas. Tente novamente mais tarde.");
+      }
+      return;
+    }
     const account = typeof body.email === "string" ? body.email.toLowerCase() : ip;
     if (!await stub("rate:auth:" + passwordFingerprint(ip)).attempt(20) ||
       !await stub("rate:account:" + passwordFingerprint(account)).attempt(20)) {
@@ -155,22 +162,63 @@ export async function openSession(db: Connection, env: AccountConfig, request: R
     const remember = body.remember === true;
     const data = await snapshot(user);
     await rotate({ csrf: randomId(), userId: Number(user.ID), fingerprint: passwordFingerprint(user.SENHA),
-      expires: nowSeconds() + (remember ? 2592000 : 43200) }, remember);
+      expires: nowSeconds() + (remember ? 2592000 : 43200) }, remember ? 2592000 : 0);
     return { ...data, csrf_token: state.csrf, first_login: first.affectedRows === 1 };
   }
 
+  async function requireUser() {
+    const user = await current();
+    if (!user) throw new AccountError(401, "login_required", "Entre na sua conta para continuar.");
+    return user;
+  }
   return {
-    snapshot, login,
+    snapshot, login, enforceWrite, requireUser,
+    emailChange: state.emailChange,
+    async beginEmailChange(change: EmailChange) {
+      return id ? stub(id).beginEmailChange(change) : false;
+    },
+    async forgetEmailChange(hash: string) {
+      if (id) await stub(id).forgetEmailChange(hash);
+    },
+    async trackVisit(page: string, save: (time: number) => Promise<void>) {
+      if (!id) return false;
+      const stateStore = stub(id);
+      const marker = randomId();
+      const time = nowSeconds();
+      if (!await stateStore.reserveVisit(page, marker, time)) return false;
+      try {
+        await save(time);
+        return true;
+      } catch (failure) {
+        await stateStore.releaseVisit(page, marker);
+        throw failure;
+      }
+    },
+    async enforceAi(userId: number) {
+      if (!await stub("rate:ai:" + userId).attempt(10, 60)) {
+        throw new AccountError(429, "rate_limited", "Muitas tentativas. Tente novamente mais tarde.");
+      }
+    },
+    async enforceMedia(userId: number) {
+      if (!await stub("rate:media:" + userId).attempt(20, 3600)) {
+        throw new AccountError(429, "rate_limited", "Muitas tentativas. Tente novamente mais tarde.");
+      }
+    },
+    async refreshPassword(hash: string) {
+      const remaining = (state.expires ?? nowSeconds()) - nowSeconds();
+      await rotate({ ...state, csrf: randomId(), fingerprint: passwordFingerprint(hash), emailChange: undefined },
+        remaining > 43200 ? remaining : 0);
+    },
+    async viewer() {
+      const user = await current();
+      return user ? profile(user) : null;
+    },
     async logout(body: Record<string, unknown>) {
       await enforceWrite(body);
       await rotate({ csrf: randomId() });
       return snapshot(null);
     },
-    async profile() {
-      const user = await current();
-      if (!user) throw new AccountError(401, "login_required", "Entre na sua conta para continuar.");
-      return profile(user);
-    },
+    async profile() { return profile(await requireUser()); },
     get cookie() { return setCookie; },
   };
 }

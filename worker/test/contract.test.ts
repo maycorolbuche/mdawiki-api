@@ -6,11 +6,9 @@ import { DatabaseContractError } from "../src/database";
 
 const api = "https://api.mda.wiki.br";
 const env = {
-  PHP_ORIGIN: "https://php.example.test",
   HYPERDRIVE: {} as Hyperdrive,
   ALLOWED_ORIGINS: "https://mda.wiki.br",
   MEDIA_PUBLIC_URL: api + "/media/",
-  NATIVE_SEARCH: "true",
 };
 
 test("health preserves the PHP JSON and cache contract", async () => {
@@ -27,7 +25,7 @@ test("search escapes LIKE wildcards and preserves IDs, nulls, dates and paginati
   const response = await handle(
     new Request(api + "/v1/search?q=" + encodeURIComponent(" ação%_! ") + "&limit=1&offset=2", {
       headers: { Origin: "https://mda.wiki.br" },
-    }), env, () => { throw new Error("Unexpected PHP fallback"); }, {
+    }), env, {
       async query(like, limit, offset) {
         assert.deepEqual([like, limit, offset], ["%ação!%!_!!%", 2, 2]);
         return [
@@ -62,7 +60,7 @@ test("search rejects unapproved origins and malformed pagination before querying
 });
 
 test("invalid MySQL schema stays a 503 even for an empty search", async () => {
-  const response = await handle(new Request(api + "/v1/search"), env, fetch, {
+  const response = await handle(new Request(api + "/v1/search"), env, {
     async query(_like, limit) {
       assert.equal(limit, 0);
       throw new DatabaseContractError();
@@ -72,59 +70,42 @@ test("invalid MySQL schema stays a 503 even for an empty search", async () => {
   assert.equal((await response.json() as { error: { code: string } }).error.code, "database_schema_mismatch");
 });
 
-test("failed native read returns to PHP and a later invocation can recover", async () => {
+test("a failed native read returns 503 and a later invocation can recover", async () => {
   const request = new Request(api + "/v1/search?q=teste");
   let reads = 0;
-  let fallbacks = 0;
   const backend = { async query() {
     if (++reads === 1) throw new Error("unavailable");
     return [];
   } };
-  const fallback = async () => { fallbacks++; return new Response("PHP"); };
-  assert.equal(await (await handle(request, env, fallback, backend)).text(), "PHP");
-  assert.deepEqual(await (await handle(request, env, fallback, backend)).json(),
+  assert.equal((await handle(request, env, backend)).status, 503);
+  assert.deepEqual(await (await handle(request, env, backend)).json(),
     { data: { items: [], next_offset: null } });
-  assert.equal(fallbacks, 1);
 });
 
-test("webhook is forwarded once with its method, body and signature", async () => {
-  const path = "/v1/webhooks/mercado-pago?data_id=ORDER-7";
-  const payload = '{"type":"order","data":{"id":"ORDER-7"}}';
-  let calls = 0;
-  const response = await handle(new Request(api + path, {
-    method: "POST", body: payload,
-    headers: { "X-Signature": "synthetic-test-signature", "Content-Type": "application/json" },
-  }), env, async (input, init) => {
-    calls++;
-    assert.ok(input instanceof Request);
-    assert.equal(input.url, env.PHP_ORIGIN + path);
-    assert.equal(input.method, "POST");
-    assert.equal(input.headers.get("X-Signature"), "synthetic-test-signature");
-    assert.equal(await input.text(), payload);
-    assert.equal(init?.redirect, "manual");
-    return new Response(null, { status: 302, headers: { Location: api } });
-  });
-  assert.equal(calls, 1);
-  assert.equal(response.status, 302);
-  assert.equal(response.headers.get("Location"), api);
+test("webhook validates its order ID before opening a connection", async () => {
+  const response = await handle(new Request(api + "/v1/webhooks/mercado-pago?data_id=ORDER-7", {
+    method: "POST", body: '{"type":"order","data":{"id":"ORDER-8"}}',
+  }), env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json() as { error: { code: string } }).error.code, "invalid_signature");
+  const ignored = await handle(new Request(api + "/v1/webhooks/mercado-pago", {
+    method: "POST", body: '{"type":"unrelated"}',
+  }), {});
+  assert.deepEqual(await ignored.json(), { received: true });
 });
 
-test("PHP session and CSRF headers pass through the Worker", async () => {
-  const response = await handle(new Request(api + "/v1/auth/logout", {
-    method: "POST", body: "{}",
-    headers: { Cookie: "mdawiki_session=synthetic", "X-CSRF-Token": "test" },
-  }), env, async input => {
-    assert.ok(input instanceof Request);
-    assert.equal(input.headers.get("Cookie"), "mdawiki_session=synthetic");
-    assert.equal(input.headers.get("X-CSRF-Token"), "test");
-    const headers = new Headers();
-    headers.append("Set-Cookie", "mdawiki_session=; Path=/; Max-Age=0; HttpOnly");
-    headers.append("Set-Cookie", "test_cookie=value; Path=/; Secure");
-    return new Response("{}", { headers });
-  });
-  assert.deepEqual(response.headers.getSetCookie(), [
-    "mdawiki_session=; Path=/; Max-Age=0; HttpOnly", "test_cookie=value; Path=/; Secure",
-  ]);
+test("CORS preflight and missing Origin are handled within the Worker", async () => {
+  const preflight = await handle(new Request(api + "/v1/auth/login", {
+    method: "OPTIONS", headers: { Origin: "https://mda.wiki.br" },
+  }), env);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Headers"), "Accept, Content-Type, X-CSRF-Token");
+  assert.equal(preflight.headers.get("Vary"), "Origin");
+  const response = await handle(new Request(api + "/v1/auth/logout", { method: "POST", body: "{}" }), env);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json() as { error: { code: string } }).error.code, "origin_required");
+  const unknown = await handle(new Request(api + "/v1/not-a-route"), {});
+  assert.equal(unknown.status, 501);
 });
 
 test("media protects article files before reading R2 and preserves SVG response headers", async () => {

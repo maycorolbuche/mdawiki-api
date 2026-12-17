@@ -1,4 +1,5 @@
 import type { Connection, RowDataPacket } from "mysql2/promise";
+import { pageAddress } from "./page-address";
 
 export const publicPage = "p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1 AND p.kind <> 'system'";
 const content = " AND p.source REGEXP '[^[:space:]]'";
@@ -53,10 +54,8 @@ export async function catalog(connection: Connection, type: keyof typeof catalog
     if (type === "links_inexistentes") {
       const { slug_title, ...item } = row;
       if (typeof slug_title === "string") {
-        const canonical = slug_title.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-        const identifier = canonical.toLowerCase().replaceAll("ß", "ss").replaceAll("ς", "σ")
-          .normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC");
-        if ("/" + identifier === item.id) item.slug = canonical;
+        const address = pageAddress(slug_title);
+        if ("/" + address.identifier === item.id) item.slug = address.slug;
       }
       return item;
     }
@@ -71,7 +70,7 @@ export async function catalog(connection: Connection, type: keyof typeof catalog
   return { type, items, next_offset: rows.length > limit ? offset + limit : null };
 }
 
-function shorten(text: string | null): string {
+export function shorten(text: string | null): string {
   const normalized = (text ?? "").replace(/\s+/gu, " ").trim();
   const characters = [...normalized];
   if (characters.length <= 240) return normalized;
