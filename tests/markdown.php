@@ -165,6 +165,17 @@ check(preg_match('~</template>\s*</no_text>\s*<p>Introdução\.</p>~u', $rendere
 
 check($rendered['image_refs'][0]['template'] === 'S' && str_contains($rendered['html'], 'AA-010'),
     'O emblema da ficha deve manter a referência de template e o código formatado.');
+foreach (['', 'Divisão Sul-Americana'] as $institution) {
+    $meta = ['area_code' => 'AM', 'code' => '5'];
+    if ($institution !== '') {
+        $meta['origin_institution'] = $institution;
+    }
+    $templates = MDAWiki\PageTemplates::validate([['template' => 'adventurer_honor', 'meta' => $meta]]);
+    $rendered = $renderer->render('Texto.', 'Artes', $templates);
+    check(str_contains($rendered['html'], '<td>Código</td><td>Instituição de Origem</td>')
+        && str_contains($rendered['html'], '<td>005</td><td>' . ($institution ?: '-') . '</td>'),
+        'A ficha de Aventureiros deve exibir a instituição após o código, inclusive quando não informada.');
+}
 $person = [['template' => 'person', 'meta' => [
     'birth_date' => '1980', 'death_date' => '', 'positions' => [[
         'title' => 'Diretor de [[Alvo|Ministério]]', 'start_date' => '2024', 'end_date' => '',

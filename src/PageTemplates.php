@@ -7,7 +7,7 @@ final class PageTemplates
 {
     private const FIELDS = [
         'pathfinder_honor' => ['area_code', 'code', 'icon', 'level', 'year', 'origin_institution', 'is_obsolete', 'master'],
-        'adventurer_honor' => ['area_code', 'code', 'icon', 'is_obsolete'],
+        'adventurer_honor' => ['area_code', 'code', 'icon', 'origin_institution', 'is_obsolete'],
         'person' => ['photo', 'birth_date', 'death_date', 'positions'],
     ];
     private const ADVENTURER_AREAS = ['AM', 'AE', 'AR', 'EN', 'HD'];
