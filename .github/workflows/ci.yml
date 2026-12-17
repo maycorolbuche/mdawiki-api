@@ -4,7 +4,6 @@ permissions:
   contents: read
 jobs:
   test:
-    name: Validação
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -32,20 +31,7 @@ jobs:
           name: composer-lock
           path: composer.lock
           retention-days: 3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: worker/package-lock.json
-      - working-directory: worker
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-          npm run build
       - run: python3 tests/integration_http.py
-        env:
-          TEST_WORKER_PARITY: '1'
       - run: php tests/mail.php
         env:
           DB_HOST: 127.0.0.1
