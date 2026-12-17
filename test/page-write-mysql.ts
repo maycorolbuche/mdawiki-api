@@ -20,6 +20,8 @@ assert.equal(url.pathname, "/mdawiki_worker_fixture");
 const db = await createConnection({
   host: url.hostname, port: Number(url.port || 3306), database: url.pathname.slice(1),
   user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
+  // The fixture is disposable and its address is restricted to loopback above.
+  allowPublicKeyRetrieval: true,
   multipleStatements: true, dateStrings: true, supportBigNumbers: true,
 });
 const config = { frontend: "https://mda.wiki.br", media: "https://api.mda.wiki.br/media", level: 1 };
