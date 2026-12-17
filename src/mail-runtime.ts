@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 import { Buffer } from "node:buffer";
 import { sendSmtp, type Mail, type SmtpConfig } from "./smtp";
-import logo from "../../resources/mail-logo.png";
+import logo from "./assets/mail-logo.png";
 
 interface QueuedMail { mail: Mail; attempts: number; next: number }
 

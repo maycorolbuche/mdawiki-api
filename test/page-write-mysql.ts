@@ -29,7 +29,7 @@ try {
   assert.equal(tables.length, 0, "fixture schema must start empty");
   for (const name of ["001_database.sql", "002_drop_pages_legacy_identifier.sql",
     "005_rename_page_media_to_page_images.sql", "017_plus.sql", "018_user_club_type.sql", "019_plus_checkout.sql", "020_page_comments.sql"]) {
-    await db.query(await readFile(new URL("../../migrations/" + name, import.meta.url), "utf8"));
+    await db.query(await readFile(new URL("./fixtures/mysql/" + name, import.meta.url), "utf8"));
   }
   await db.query("SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')");
   await db.query(`INSERT INTO users (id, email, name, display_name, password_hash, is_active, role, public_id)

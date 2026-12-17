@@ -1,121 +1,66 @@
-# MDAWiki API
+# API MDAWiki no Cloudflare Workers
 
-API independente em PHP puro 8.2+, com o schema normalizado e Markdown. O frontend Vue usa esta API para leitura, contas, edição, prévia, histórico/restauração, busca, listas, estatísticas, diretório administrativo e imagens.
+O Worker em TypeScript usa as tabelas MySQL do PHP, com o roteamento definido em `src/index.ts`. A referência do contrato é a API PHP da PR #281, disponível no histórico da branch `main`.
 
-Leia **[o guia de publicação](docs/deployment.md)** antes de desligar o sistema antigo. O backend não executa arquivos nem faz chamadas HTTP para ele.
+## Rotas
 
-```sh
-composer install
-cp .env.example .env
-# Configure banco, APP_KEY, origens, SMTP e URLs.
-php -S 127.0.0.1:8080 -t public public/router.php
-php tests/run.php
-php tests/markdown.php
-```
+| Método e caminho | Contrato e dependências | Implementação |
+|---|---|---|
+| GET /health | 200, status, serviço, versão, database=not_checked | Worker |
+| GET /v1/search | q até 100 caracteres; limit 1–100, padrão 50; offset 0–1 milhão; 422 para valores inválidos, 403 de origem, 503 para banco/schema; data.items e next_offset | Worker |
+| GET / | Descoberta pública de rotas | Worker |
+| GET /v1/home | Rankings recentes, visitas, páginas e links faltantes | Worker |
+| GET /v1/catalog | type, limit, offset; tipo atualizar passa pelo controle de sessão | Worker |
+| GET /v1/pages | limit 1–500, after com até 250 caracteres; next_cursor | Worker |
+| GET /v1/pages/{slug}, /v1/view/{slug} | Slug decodificado, visibilidade, relações, 404 detalhado; render antigo pode disparar reconstrução. View depende da sessão | Worker |
+| PUT /v1/pages/{slug} | Sessão, CSRF, permissões, versão, Markdown, revisão e vínculos na mesma transação | Worker |
+| GET /v1/pages/{slug}/editor e /history | Sessão, permissões e paginação de revisões | Worker |
+| POST /v1/pages/{slug}/preview, /restore, /rebuild | Sessão e CSRF; renderização e persistência dependendo da ação | Worker |
+| GET e POST /v1/pages/{slug}/comments | Leitura pública com visibilidade; escrita autenticada com autoria, edição/exclusão e notificação, private/no-store | Worker |
+| GET /v1/auth/session | Cookie, usuário, CSRF e Plus, private/no-store | Worker |
+| POST /v1/auth/login, /logout | E-mail/senha/remember no login, rotação de sessão, MD5 legado e PBKDF2 p2/p3 | Worker |
+| POST /v1/auth/register, /activate, /resend, /forgot, /reset | E-mail, códigos/tokens, senhas e SMTP de conta; locks de conta e transações | Worker |
+| GET e PUT /v1/profile | Sessão e validação dos campos de perfil | Worker |
+| POST /v1/profile/email, /password, /photo | Sessão/CSRF; confirmação de e-mail, revogação por senha, avatar quadrado | Worker |
+| GET /v1/public-users/{id} | ID hexadecimal de 32 caracteres, edits_offset, perfil público e selo Plus | Worker |
+| GET e PUT /v1/images/{slug} | Metadados, permissões, validação de upload em data URL e histórico | Worker |
+| GET/HEAD /media/* | Validação do caminho, permissão, bytes do R2, MIME e CSP | Worker |
+| GET e POST /v1/plus | Sessão, planos e status ou início do checkout, private/no-store | Worker |
+| POST /v1/webhooks/mercado-pago | Ordem e data_id, x-request-id/x-signature, HTTP 200 de recebimento e rejeição/erro conforme origem. Tratamento fora de CORS/CSRF de usuário | Worker |
+| GET /v1/developer-materials/especialidades e /especialidades-aventureiros | format=json/xml, sessão e Plus ativo, attachment e private/no-store | Worker |
+| GET /v1/disambiguations/{slug} | Grupo público, slug decodificado | Worker |
+| POST /v1/visits | Slug, sessão/CSRF e deduplicação por sessão | Worker |
+| POST /v1/ai/page-suggestion | Editor autorizado, limites, OpenAI e sanitização | Worker |
+| GET /v1/admin/{statistics,images,comments} | Admin, filtros/paginação; images aceita original | Worker |
+| GET e POST /v1/admin/{subscribers,users,pages,files,non-existent-images,non-existent-pages,disambiguations} | Admin, filtros/paginação, alterações por ação,/cache privado | Worker |
+| GET /v1/statistics e rotas sem correspondência | Negociação e erros de roteamento | Worker |
 
-Em produção a raiz HTTP deve apontar exclusivamente para `public/`. `.env`, `src`, `vendor` e `var` ficam fora da raiz pública. A conta do banco precisa de leitura e escrita nas tabelas existentes. A API não executa DDL. Para inicializar uma base normalizada vazia, importe [migrations/001_database.sql](migrations/001_database.sql) e aplique as migrations 002, 005, [017](migrations/017_plus.sql) e [018](migrations/018_user_club_type.sql) antes de publicar. Antes de aplicar a migration 018 a uma base existente, regularize os valores de `users.club_type` para `pathfinders`, `adventurers` ou `NULL`. Para testar contratações manuais, consulte [MDAWiki Plus](docs/plus.md).
+## Configuração de homologação
 
-- `GET /v1/pages`, `/v1/pages/{slug}`: exportação pública e artigos, incluindo relações e redirecionamentos.
-- `/v1/auth/*`: sessão/CSRF, login, logout, cadastro, ativação e reenvio do código.
-- `/v1/profile` e `/v1/profile/photo`: perfil e foto.
-- `GET /v1/view/{slug}`: leitura pública com sessão autenticada.
-- `GET /v1/pages/{slug}/editor`, `/history`; `PUT /v1/pages/{slug}`; `POST .../preview`, `/restore`, `/rebuild`.
-- `GET /v1/search`, `/catalog`, `/home`; `/v1/admin/statistics` e `/v1/admin/users` para administradores.
-- `GET/PUT /v1/images/{slug}`, `POST /v1/visits`; `GET /media/{grupo}/{arquivo}` serve somente imagens do armazenamento da API.
+1. Prepare uma cópia isolada do MySQL com o schema usado pelo PHP, dados de teste e conta dedicada. Limite a conta aos privilégios de leitura e escrita necessários nesse schema. Compare charset, collation, timezone, SQL mode e os tipos DECIMAL, BIGINT, NULL e datas dos dois clientes. Confira em particular o comportamento de transações, locks de cadastro e troca de e-mail, concorrência e recuperação após interrupção da conexão.
+2. Preencha os placeholders de `env.staging` em `wrangler.jsonc`. O Worker usa `nodejs_compat`, `mysql2/promise`, `disableEval` e parâmetros via `query`. Configure o Hyperdrive com cache desativado para preservar leitura após escrita. Aplique TLS com verificação de identidade na conexão de origem e use Tunnel se a origem estiver em rede privada. A conectividade do ambiente depende da configuração real do host. O MySQL existente continua sendo a fonte de dados.
+3. Vincule `MEDIA` ao bucket R2 de homologação e confira os objetos correspondentes às chaves existentes no MySQL. Se o PHP servir arquivos locais, disponibilize uma cópia dos objetos na homologação. Para coexistência e retorno ao PHP, valide leitura em ambos os sentidos, inclusive uploads, revisões de imagens e avatares.
+4. Configure `FRONTEND_URL`, `MEDIA_PUBLIC_URL`, `ALLOWED_ORIGINS` e `PUBLIC_MAX_LEVEL` com os valores do ambiente. As classes de Durable Objects `AuthState` e `MailOutbox` cuidam de sessão, limites e entrega de e-mail. Mantenha `APP_KEY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `PLUS_MP_ACCESS_TOKEN`, `PLUS_MP_WEBHOOK_SECRET` e `OPENAI_API_KEY` fora do Git. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, os destinatários administrativos e demais parâmetros conforme o ambiente. Ative checkout e IA somente quando os respectivos serviços de homologação estiverem configurados.
+5. O cookie continua com o nome `mdawiki_session`. O Worker usa a sua própria sessão no Durable Object. Na troca para o Worker ou de volta ao PHP, usuários com uma sessão emitida pelo outro runtime terão de entrar novamente. As senhas MD5 legadas e os formatos PBKDF2 p2 e p3 usam os hashes da base compartilhada.
 
-Escritas exigem origem autorizada, cookie de sessão e `X-CSRF-Token`; possuem limites de tentativas. Perfis não aceitam alteração de nível/ativação por atribuição em massa. E-mails usam PHPMailer/SMTP próprio e links do novo frontend. Senhas antigas são atualizadas após login.
+[Driver MySQL](https://developers.cloudflare.com/hyperdrive/examples/connect-to-mysql/) · [Recursos do Hyperdrive e TLS](https://developers.cloudflare.com/hyperdrive/reference/supported-databases-and-features/) · [Pool e cache](https://developers.cloudflare.com/hyperdrive/concepts/how-hyperdrive-works/) · [Rede privada](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database/)
 
-O editor usa Markdown. A API grava revisões, relações e HTML no banco normalizado. A leitura reprocessa artigos com cache antigo ou ausente. Consulte [o contrato público](docs/api.md) para rotas e diagnóstico.
+## Verificação
 
-### Imagens de artigos
+- Na raiz do projeto, execute `npm ci && npm run typecheck && npm test && npm run build`.
+- O job `Validação` roda a checagem de tipos, a suíte unitária, o build e os testes de escrita com MySQL descartável. Os arquivos SQL em `test/fixtures/mysql/` montam apenas o schema desses testes.
+- Para criar e testar dados de escrita e exercitar o runtime Wrangler local, crie um schema **vazio e descartável** chamado `mdawiki_worker_fixture` em MySQL na interface loopback. Defina `WORKER_MYSQL_FIXTURE` como a URL MySQL desse schema e execute `bash test/run-runtime.sh` na raiz do projeto. A fixture cobre edições, histórico, restauração, rollback, imagens, cadastro e recuperação, comentários e ciclo de cobrança com fornecedor simulado. A etapa HTTP cobre autenticação, sessão, CSRF, edição, histórico, visitas, permissões e comentários.
+- No Worker de homologação, valide a conectividade do Hyperdrive, uploads e leitura de R2, autenticação p2/p3, renderizações, transações e falhas de rede. Compare status, cabeçalhos, corpos e efeitos no banco com o PHP em dados equivalentes. Use SMTP e credenciais de pagamento de teste. Valide o webhook com reenvio, reembolso e assinatura inválida. Execute testes de escrita apenas na cópia de homologação.
 
-O upload em `PUT /v1/images/{slug}` recebe a imagem em data URL e grava o arquivo no armazenamento configurado. A API mantém o histórico e atualiza as páginas vinculadas. Referências antigas de mídia no HTML armazenado são convertidas em URLs públicas na leitura.
+## Publicação
 
-### Comentários
+Configure o projeto Cloudflare com a branch `workers` e a raiz do repositório como diretório de trabalho. O Wrangler lê `wrangler.jsonc` e carrega `src/worker.ts`. Para o desenvolvimento local, copie `.dev.vars.example` para `.dev.vars` e use `npx wrangler dev --env staging` com um MySQL de teste.
 
-Aplique a [migration 020](migrations/020_page_comments.sql) antes de servir a API de comentários.
-A leitura é pública nos artigos. A publicação e a edição usam sessão e CSRF. A administração em `/a/comments` mostra comentários excluídos e versões anteriores. Respostas notificam o autor do comentário respondido e os logs de publicação, edição e exclusão usam `MAIL_ADMIN_TO`.
+Após configurar os bindings e os segredos reais de homologação, o comando de publicação é `npx wrangler deploy --env staging`. Use a configuração de ambiente aprovada antes de associar um domínio público.
 
-### E-mails da API
+## Corte e retorno ao PHP
 
-Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`tls`, `ssl` ou `none`), `SMTP_USERNAME`, `SMTP_PASSWORD` e `SMTP_FROM` no ambiente da API. O layout HTML inclui o logo do MDAWiki e uma versão em texto.
-
-`MAIL_USER_COPY_TO` recebe cópias ocultas dos e-mails de conta, em uma entrega separada com o destinatário original no cabeçalho `X-Original-To`. Códigos e links de acesso ficam ocultos na cópia. `MAIL_ADMIN_TO` recebe avisos de criação e atualização de páginas, publicação, alteração e remoção de arquivos de imagem, cadastro e alterações do usuário. Ambas as variáveis são opcionais e aceitam endereços separados por vírgula ou ponto e vírgula.
-
-Os assuntos usam `[page][new|update]`, `[img][new|update|delete]` `[user][new|update]` e `[comment][new|update|delete]`. Reprocessamento e gravações sem mudança não geram aviso. Falhas nas cópias e notificações opcionais entram na fila em `STORAGE_DIR/mail-outbox`, sem reverter o que foi salvo. Falha no envio obrigatório mantém o tratamento transacional dos fluxos de conta.
-
-O cron existente (`bin/maintenance.php` ou `bin/send-mail.php`) processa as novas falhas após cinco minutos, com até dez tentativas por mensagem. A fila antiga no banco fica fora desse processamento.
-
-### Cadastro na base migrada
-
-As contas novas usam o AUTO_INCREMENT de `users.id`. IDs existentes são preservados ao atualizar a instalação.
-
-### Logs de erros
-
-Falhas de e-mail, inclusive nas retentativas do cron, registram data, etapa, código do erro e metadados de diagnóstico. A tabela não armazena credenciais, destinatários nem o conteúdo da mensagem.
-
-```sql
-SELECT id, created_at, error_code, message, context
-FROM system_error_logs
-WHERE component = 'mail'
-ORDER BY id DESC
-LIMIT 30;
-```
-
-### Foto de perfil quadrada
-
-`POST /v1/profile/photo` exige uma imagem raster quadrada (PNG, JPEG, GIF ou WebP). O front abre o modal Cropper.js e converte o recorte para PNG de 512×512 antes do envio, inclusive quando a origem escolhida é SVG. A API verifica as dimensões reais antes de gravar o arquivo ou alterar o perfil; uma imagem não quadrada ou SVG sem recorte retorna `422 invalid_profile_photo`.
-
-Os avatares já cadastrados e a importação do acervo são preservados. Essa restrição pertence ao upload de foto de perfil e não se aplica às imagens de artigos. Não há novas variáveis de ambiente ou mudanças de esquema.
-
-## Visitas e vínculos
-
-A página inicial usa visitas com horário para calcular os rankings móveis de 24 horas, 7 e 30 dias. A coleta começa após a implantação, pois os contadores históricos não têm horário individual. O cron de manutenção remove registros com mais de 31 dias.
-
-O card **Nos ajude com esses conteúdos** sorteia até dez destinos internos inexistentes de páginas públicas buscáveis. Execute `php bin/rebuild-normalized-pages.php` para preencher os vínculos dos artigos existentes. Novas gravações mantêm a tabela atualizada.
-
-### Armazenamento de mídia na API PHP
-
-`MEDIA_STORAGE_DRIVER=local` (padrão) grava novos arquivos no diretório
-`MEDIA_ROOT` (`var/media` por padrão). `MEDIA_STORAGE_DRIVER=r2` grava no
-bucket R2 privado, com as mesmas chaves, como `articles/<arquivo>` e
-`users/<arquivo>`. Configure no servidor:
-
-```dotenv
-MEDIA_STORAGE_DRIVER=r2
-R2_ACCOUNT_ID=
-R2_BUCKET=mdawiki
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=
-```
-
-Use credenciais S3 com acesso de leitura e gravação restrito ao bucket.
-O driver usa a extensão PHP cURL com suporte a AWS SigV4 (libcurl 7.75+).
-As URLs continuam sob `MEDIA_PUBLIC_URL`, e a API aplica as permissões de
-mídia antes de servir os arquivos.
-
-A API lê, grava e verifica arquivos apenas no armazenamento selecionado.
-Se um arquivo faltar nesse destino, ele é considerado ausente.
-A troca de driver não copia arquivos. Antes de alternar, copie a mídia
-necessária para o novo destino, mantendo as mesmas chaves.
-
-Aplique [a migration 002](migrations/002_drop_pages_legacy_identifier.sql) após a 001 em instalações novas, ou uma vez na base existente antes de publicar a versão correspondente da API. Em produção, pause o tráfego da API durante a troca, pois a versão anterior depende da coluna removida.
-
-## Sugestões com IA no editor
-
-1. Crie um projeto na [plataforma da OpenAI](https://platform.openai.com/), configure o faturamento da API e gere uma chave de API do projeto.
-2. Identifique o ID da conta `admin` em **Administração → Usuários** ou no banco normalizado (`users.id`). A conta precisa ter o papel `admin`.
-3. Habilite a extensão cURL no PHP e configure no servidor da API, no `.env` fora de `public/` ou nas variáveis do processo PHP:
-
-   ```dotenv
-   AI_ENABLED=true
-   AI_ADMIN_USER_ID=
-   OPENAI_API_KEY=
-   OPENAI_MODEL=gpt-5-mini
-   ```
-
-   Preencha `AI_ADMIN_USER_ID` com o ID da conta e `OPENAI_API_KEY` com a chave do projeto. O servidor precisa conseguir acessar `https://api.openai.com` por HTTPS. Caso use outro modelo, escolha um compatível com a Responses API e com busca na web.
-
-4. Depois de publicar a API e o frontend, entre com a conta configurada, abra um artigo em Markdown para editar e clique em **Sugerir com IA**. Digite a instrução e marque **Pesquisar fontes na web** quando precisar consultar informações atuais. Revise a comparação, aplique a proposta ao editor e salve a página quando estiver pronta.
-
-Para desativar, defina `AI_ENABLED=false` no servidor da API. A próxima abertura do editor oculta o botão e a rota recusa novos pedidos. A cobrança depende do modelo, dos tokens e das buscas. Consulte os [preços da API](https://openai.com/api/pricing/).
+1. Com o corte autorizado e a homologação aprovada, confirme que o PHP consegue ler páginas, revisões, usuários, comentários, pagamentos e arquivos criados pelo Worker. Guarde a configuração da origem PHP associada ao domínio atual.
+2. Drene os jobs PHP e a fila de e-mail pendente. Mantenha um executor do webhook, usando a mesma URL pública de callback. Coloque a rota pública atrás do Worker com o cron de homologação removido da configuração de produção até concluir a verificação inicial.
+3. Verifique login e escrita, leitura imediatamente após escrita, webhook e entrega de mídia. Ative a manutenção agendada e observe a fila de e-mail e o processamento de pagamentos. Use UTC para os carimbos armazenados em UTC e `America/Sao_Paulo` onde a regra de negócio usa horário local.
+4. Para voltar ao PHP, pare o cron do Worker, drene a execução e a fila pendente, retire a rota do Worker e confirme o encaminhamento do webhook para o PHP. Reative os jobs PHP após a troca. Os dois serviços usam o mesmo schema. O retorno usa o banco atual e os objetos de mídia validados na homologação.

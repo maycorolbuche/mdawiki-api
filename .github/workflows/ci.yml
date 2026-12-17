@@ -1,4 +1,4 @@
-name: PHP API
+name: Cloudflare Worker
 on: [push, pull_request]
 permissions:
   contents: read
@@ -11,46 +11,21 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: test
-          MYSQL_DATABASE: mdawiki_test
+          MYSQL_DATABASE: mdawiki_worker_fixture
         ports: ['3306:3306']
         options: --health-cmd="mysqladmin ping -h localhost -ptest" --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: curl, pdo_mysql, pdo_sqlite, mbstring, dom, gd, intl
-      - run: find config src public tests bin -name '*.php' -print0 | xargs -0 -n1 php -l
-      - run: php tests/run.php
-      - run: php tests/admin-files.php
-      - run: php tests/admin-users.php
-      - run: composer install --no-interaction --no-progress --prefer-dist
-      - run: php tests/markdown.php
-      - run: php tests/mailer.php
-      - uses: actions/upload-artifact@v4
-        with:
-          name: composer-lock
-          path: composer.lock
-          retention-days: 3
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: worker/package-lock.json
-      - working-directory: worker
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-          npm run build
-      - run: python3 tests/integration_http.py
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
         env:
-          TEST_WORKER_PARITY: '1'
-      - run: php tests/mail.php
+          WRANGLER_SEND_METRICS: 'false'
+      - run: node --import tsx test/page-write-mysql.ts
         env:
-          DB_HOST: 127.0.0.1
-          DB_DATABASE: mdawiki_test
-          DB_USERNAME: root
-          DB_PASSWORD: test
-      - run: php tests/normalized.php
-      - run: php tests/plus-checkout.php
+          WORKER_MYSQL_FIXTURE: mysql://root:test@127.0.0.1:3306/mdawiki_worker_fixture
