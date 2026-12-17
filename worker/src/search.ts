@@ -40,8 +40,8 @@ export function mysqlSearch(binding: Hyperdrive, maxLevel: number): SearchBacken
             SELECT r.target_page_id FROM page_redirects r WHERE r.page_id = p.id ORDER BY r.position, r.id LIMIT 1
           ) AND target.is_searchable = 1 AND CHAR_LENGTH(target.identifier) > 1 AND target.kind <> 'system'
           WHERE p.is_searchable = 1 AND CHAR_LENGTH(p.identifier) > 1 AND p.kind <> 'system'
-            AND (p.title LIKE CONVERT(? USING utf8mb4) ESCAPE '!' OR p.plain_text LIKE CONVERT(? USING utf8mb4) ESCAPE '!')
-          ORDER BY CASE WHEN p.title LIKE CONVERT(? USING utf8mb4) ESCAPE '!' THEN 0 ELSE 1 END, p.title, p.id
+            AND (p.title LIKE (CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci) ESCAPE '!' OR p.plain_text LIKE (CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci) ESCAPE '!')
+          ORDER BY CASE WHEN p.title LIKE (CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci) ESCAPE '!' THEN 0 ELSE 1 END, p.title, p.id
           LIMIT ? OFFSET ?`, [maxLevel, pattern, pattern, pattern, limit, offset]);
         return rows;
       } finally {
