@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { decodePageSlug, editor, history, pageVersion } from "../src/page-editor";
 import { normalizeTemplates } from "../src/page-templates";
+import { renderTemplates } from "../src/template-html";
 
 import { pageAddress } from "../src/page-address";
 
@@ -32,6 +33,16 @@ test("keeps template field order, defaults and normalized dates for stored data"
     area_code: "", code: "7", icon: "", origin_institution: "DSA", is_obsolete: false,
   });
   assert.match(JSON.stringify(templates[1].meta), /Atual.*Anterior/);
+});
+
+test("renders the Community Activities honor using the Health and Science colors", async () => {
+  const templates = normalizeTemplates([
+    { template: "adventurer_honor", meta: { area_code: "AC", code: "1" } },
+  ]);
+  const html = await renderTemplates(templates, "Teste", async () => "", async () => "");
+  assert.match(html, /<td>AC - Atividades Comunitárias<\/td><td>001<\/td>/);
+  assert.match(html, /background:#391868;color:#FFF;/);
+  assert.match(html, /background:#6C3F92;color:#FFF;/);
 });
 
 test("editor preserves permission checks and history keeps deleted categories", async () => {

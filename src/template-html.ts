@@ -4,8 +4,10 @@ type Templates = ReturnType<typeof normalizeTemplates>;
 type Image = (name: string, width: string, template?: boolean) => Promise<string>;
 type Link = (name: string, label: string) => Promise<string>;
 
+const healthScienceColors = ["#391868", "#FFF", "#6C3F92"];
+
 const pathfinder: Record<string, string[]> = {
-  HM: ["#1E90FF", "#FFF", "#00BFFF"], CS: ["#391868", "#FFF", "#6C3F92"],
+  HM: ["#1E90FF", "#FFF", "#00BFFF"], CS: healthScienceColors,
   EN: ["#DCDCDC", "#000", "#F8F8FF"], AR: ["#003300", "#FFF", "#006600"],
   AP: ["#B80000", "#FFF", "#FF0000"], HD: ["#D4652E", "#FFF", "#F17F1F"],
   AM: ["#101F5B", "#FFF", "#25408F"], "AM-EB": ["#468572", "#FFF", "#6EAF9C"],
@@ -13,6 +15,7 @@ const pathfinder: Record<string, string[]> = {
 };
 const adventurer: Record<string, string[]> = {
   AM: ["#0050b2", "#FFF", "#2889FF", "Artes Manuais"],
+  AC: [...healthScienceColors, "Atividades Comunitárias"],
   AE: ["#EDEDED", "#000", "#F8F8FF", "Atividades Espirituais"],
   AR: ["#B80000", "#FFF", "#FF0000", "Atividades Recreativas"],
   EN: ["#003300", "#FFF", "#006600", "Estudos da Natureza"],
