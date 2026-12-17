@@ -1,6 +1,6 @@
 {
   "name": "mdawiki-api-worker",
-  "main": "src/index.ts",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,

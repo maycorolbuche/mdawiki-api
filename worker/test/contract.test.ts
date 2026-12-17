@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RowDataPacket } from "mysql2";
 import { handle } from "../src/index";
-import { DatabaseContractError } from "../src/search";
+import { DatabaseContractError } from "../src/database";
 
 const api = "https://api.mda.wiki.br";
 const env = {
@@ -125,4 +125,26 @@ test("PHP session and CSRF headers pass through the Worker", async () => {
   assert.deepEqual(response.headers.getSetCookie(), [
     "mdawiki_session=; Path=/; Max-Age=0; HttpOnly", "test_cookie=value; Path=/; Secure",
   ]);
+});
+
+test("media protects article files before reading R2 and preserves SVG response headers", async () => {
+  const { serveMedia } = await import("../src/media");
+  const reads: string[] = [];
+  const get = async (key: string) => {
+    reads.push(key);
+    return { body: new Blob(["<svg/>"]).stream() } as R2ObjectBody;
+  };
+  const denied = await serveMedia("/media/articles/private.svg", { get }, async () => false, false);
+  assert.equal(denied.status, 404);
+  assert.deepEqual(reads, []);
+  const invalid = await serveMedia("/media/articles/%2e%2e/assets/icon.svg", { get }, async () => true, false);
+  assert.equal(invalid.status, 404);
+  assert.deepEqual(reads, []);
+  const allowed = await serveMedia("/media/articles/public.svg", { get }, async () => true, false);
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("Content-Type"), "image/svg+xml");
+  assert.equal(allowed.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.match(allowed.headers.get("Content-Security-Policy") ?? "", /^sandbox;/);
+  assert.deepEqual(reads, ["articles/public.svg"]);
+  assert.equal(await allowed.text(), "<svg/>");
 });

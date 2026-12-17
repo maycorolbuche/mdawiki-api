@@ -1,9 +1,18 @@
-import { DatabaseContractError, mysqlSearch, type SearchBackend } from "./search";
+import { mysqlSearch, type SearchBackend } from "./search";
+import { DatabaseContractError, withDatabase } from "./database";
+import { catalog, home, isCatalogType } from "./public-catalog";
+import { articleMediaIsPublic, serveMedia } from "./media";
+import { AccountError, openSession } from "./account-session";
+import type { AuthState } from "./auth-state";
 
 interface Env {
   PHP_ORIGIN: string;
+  AUTH_STATE?: DurableObjectNamespace<AuthState>;
+  APP_KEY?: string;
   NATIVE_SEARCH?: string;
+  NATIVE_PUBLIC_CATALOG?: string;
   HYPERDRIVE?: Hyperdrive;
+  MEDIA?: R2Bucket;
   ALLOWED_ORIGINS?: string;
   MEDIA_PUBLIC_URL?: string;
   PUBLIC_MAX_LEVEL?: string;
@@ -62,16 +71,30 @@ function integer(value: string | null, fallback: number, min: number, max: numbe
 
 export async function handle(request: Request, env: Env, send: typeof fetch = (input, init) => fetch(input, init), backend?: SearchBackend) {
   const url = new URL(request.url);
+  const bucket = env.MEDIA;
+  const database = env.HYPERDRIVE;
+  if (bucket && database && url.pathname.startsWith("/media/") &&
+      (request.method === "GET" || request.method === "HEAD")) {
+    return serveMedia(url.pathname, bucket, key => articleMediaIsPublic(database, key,
+      Number(env.PUBLIC_MAX_LEVEL || 1)), request.method === "HEAD");
+  }
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (request.method === "GET" && path === "/health" && !request.headers.has("Origin")) {
     return json({ status: "ok", service: "mdawiki-api", version: "1", database: "not_checked" });
   }
 
+  const listing = env.NATIVE_PUBLIC_CATALOG === "true" &&
+    (path === "/v1/home" || (path === "/v1/catalog" && !url.searchParams.getAll("type").includes("atualizar")));
+  const nativeSearch = path === "/v1/search" && env.NATIVE_SEARCH === "true";
+  const nativeAccount = env.AUTH_STATE &&
+    ((request.method === "GET" && ["/v1/auth/session", "/v1/profile"].includes(path)) ||
+     (request.method === "POST" && ["/v1/auth/login", "/v1/auth/logout"].includes(path)));
+  const expectedKeys = listing ? ["type", "limit", "offset"] : ["q", "limit", "offset"];
   const keys = [...url.searchParams.keys()];
-  const simpleQuery = keys.every(key => ["q", "limit", "offset"].includes(key)) &&
+  const simpleQuery = keys.every(key => expectedKeys.includes(key)) &&
     new Set(keys).size === keys.length && !url.search.includes(";") && validEncoding(url.search);
-  if (request.method !== "GET" || path !== "/v1/search" || env.NATIVE_SEARCH !== "true" ||
-      !env.HYPERDRIVE || !env.MEDIA_PUBLIC_URL || !simpleQuery) {
+  if (!env.HYPERDRIVE || (!nativeAccount &&
+      (request.method !== "GET" || (!nativeSearch && !listing) || !env.MEDIA_PUBLIC_URL || !simpleQuery))) {
     return php(request, env, send);
   }
 
@@ -84,6 +107,81 @@ export async function handle(request: Request, env: Env, send: typeof fetch = (i
     }
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Credentials", "true");
+  }
+
+  if (nativeAccount && env.AUTH_STATE) {
+    const config = { ...env, AUTH_STATE: env.AUTH_STATE };
+    let body: Record<string, unknown> = {};
+    if (request.method === "POST") {
+      const stream = request.body?.getReader();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let jsonBody = "";
+      let bytes = 0;
+      try {
+        while (stream) {
+          const chunk = await stream.read();
+          if (chunk.done) break;
+          bytes += chunk.value.byteLength;
+          if (bytes > 7_000_000) {
+            await stream.cancel();
+            return error(413, "payload_too_large", "Arquivo muito grande.", headers);
+          }
+          jsonBody += decoder.decode(chunk.value, { stream: true });
+        }
+        const parsed = JSON.parse(jsonBody + decoder.decode());
+        if (parsed === null || typeof parsed !== "object") throw new Error();
+        body = parsed;
+      } catch {
+        return error(400, "invalid_json", "JSON inválido.", headers);
+      } finally {
+        stream?.releaseLock();
+      }
+      if (!origin) return error(403, "origin_required", "Origem da solicitação ausente.", headers);
+    }
+    if (path.startsWith("/v1/auth/")) headers.set("Cache-Control", "private, no-store");
+    try {
+      const data = await withDatabase(env.HYPERDRIVE, async connection => {
+        const session = await openSession(connection, config, request);
+        const result = path === "/v1/auth/login" ? await session.login(body)
+          : path === "/v1/auth/logout" ? await session.logout(body)
+          : path === "/v1/profile" ? await session.profile()
+          : await session.snapshot();
+        if (session.cookie) headers.append("Set-Cookie", session.cookie);
+        return result;
+      });
+      return json({ data }, 200, headers);
+    } catch (failure) {
+      if (failure instanceof AccountError) return error(failure.status, failure.code, failure.message, headers);
+      if (failure instanceof DatabaseContractError) {
+        return error(503, "database_schema_mismatch", "Configure a API para usar o banco de dados normalizado.", headers);
+      }
+      return error(503, "service_unavailable", "Falha ao processar a solicitação.", headers);
+    }
+  }
+
+  const mediaBase = env.MEDIA_PUBLIC_URL;
+  if (!mediaBase) return php(request, env, send);
+
+  if (listing) {
+    const media = mediaBase;
+    const level = Number(env.PUBLIC_MAX_LEVEL || 1);
+    try {
+      const data = await withDatabase(env.HYPERDRIVE, async connection => {
+        if (path === "/v1/home") return home(connection, level, media);
+        const limit = integer(url.searchParams.get("limit"), 50, 1, 100);
+        const offset = integer(url.searchParams.get("offset"), 0, 0, 1_000_000);
+        const type = url.searchParams.get("type") ?? "paginas";
+        if (Number.isNaN(limit) || Number.isNaN(offset)) return error(422, "invalid_pagination", "Paginação inválida.", headers);
+        if (!isCatalogType(type)) return error(404, "catalog_not_found", "Lista não encontrada.", headers);
+        return catalog(connection, type, limit, offset, level, media);
+      });
+      return data instanceof Response ? data : json({ data }, 200, headers);
+    } catch (failure) {
+      if (failure instanceof DatabaseContractError) {
+        return error(503, "database_schema_mismatch", "Configure a API para usar o banco de dados normalizado.", headers);
+      }
+      return php(request, env, send);
+    }
   }
 
   const term = url.searchParams.get("q") ?? "";
@@ -99,7 +197,7 @@ export async function handle(request: Request, env: Env, send: typeof fetch = (i
     const like = "%" + needle.replace(/[!%_]/g, character => "!" + character) + "%";
     const rows = await (backend ?? mysqlSearch(env.HYPERDRIVE, Number(env.PUBLIC_MAX_LEVEL || 1)))
       .query(like, needle ? limit + 1 : 0, offset);
-    const media = env.MEDIA_PUBLIC_URL.replace(/\/+$/, "");
+    const media = mediaBase.replace(/\/+$/, "");
     const items = rows.slice(0, limit).map(row => ({
       ...row, id: String(row.id), description: row.description ?? "",
       image: row.image ? media + "/" + row.image : null,

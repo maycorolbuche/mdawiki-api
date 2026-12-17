@@ -1,6 +1,6 @@
 # Migração da API MDAWiki para Workers
 
-Referência do PHP: `487d2a6`. A primeira etapa implementa `GET /health` sem Origin e `GET /v1/search` para parâmetros simples, atrás de `NATIVE_SEARCH`. O Worker encaminha as demais chamadas à origem PHP. Mantém método, query, corpo e headers, inclusive cookies e assinatura do webhook, e devolve a resposta da origem. A busca é somente leitura e volta ao PHP em caso de falha inesperada do driver. Configuração inicial com busca nativa desligada.
+Referência do PHP: `487d2a6`. A primeira etapa implementa `GET /health` sem Origin e `GET /v1/search` para parâmetros simples, atrás de `NATIVE_SEARCH`. A branch adiciona também o catálogo público e a home sob `NATIVE_PUBLIC_CATALOG`, e leitura de mídia quando os bindings R2 e Hyperdrive são fornecidos. O Worker encaminha as demais chamadas à origem PHP. Mantém método, query, corpo e headers, inclusive cookies e assinatura do webhook, e devolve a resposta da origem. A busca é somente leitura e volta ao PHP em caso de falha inesperada do driver. Configuração inicial com busca nativa desligada.
 
 ## Contrato por rota
 
@@ -11,8 +11,8 @@ As rotas estão em `public/index.php`, `src/Application.php`, `src/Features.php`
 | GET /health | 200, status, serviço, versão, database=not_checked | Worker sem Origin, PHP com Origin |
 | GET /v1/search | q até 100 caracteres; limit 1–100, padrão 50; offset 0–1 milhão; 422 para valores inválidos, 403 de origem, 503 para banco/schema; data.items e next_offset | Worker opt-in. Parâmetros compostos, repetidos ou codificação inválida seguem ao PHP |
 | GET / | Descoberta pública de rotas | PHP |
-| GET /v1/home | Rankings recentes, visitas, páginas e links faltantes | PHP |
-| GET /v1/catalog | type, limit, offset; tipo atualizar passa pelo controle de sessão | PHP |
+| GET /v1/home | Rankings recentes, visitas, páginas e links faltantes | Worker opt-in |
+| GET /v1/catalog | type, limit, offset; tipo atualizar passa pelo controle de sessão | Worker opt-in para os catálogos públicos |
 | GET /v1/pages | limit 1–500, after com até 250 caracteres; next_cursor | PHP |
 | GET /v1/pages/{slug}, /v1/view/{slug} | Slug decodificado, visibilidade, relações, 404 detalhado; render antigo pode disparar reconstrução. View depende da sessão | PHP |
 | PUT /v1/pages/{slug} | Sessão, CSRF, permissões, versão, Markdown, revisão e vínculos na mesma transação | PHP |
@@ -26,7 +26,7 @@ As rotas estão em `public/index.php`, `src/Application.php`, `src/Features.php`
 | POST /v1/profile/email, /password, /photo | Sessão/CSRF; confirmação de e-mail, revogação por senha, avatar quadrado | PHP |
 | GET /v1/public-users/{id} | ID hexadecimal de 32 caracteres, edits_offset, perfil público e selo Plus | PHP |
 | GET e PUT /v1/images/{slug} | Metadados, permissões, validação de upload em data URL e histórico | PHP |
-| /media/* | Validação do caminho, permissão, bytes locais/R2, MIME, ETag e segurança SVG | PHP |
+| GET/HEAD /media/* | Validação do caminho, permissão, bytes do R2, MIME e CSP | Worker com MEDIA e HYPERDRIVE |
 | GET e POST /v1/plus | Sessão, planos e status ou início do checkout, private/no-store | PHP |
 | POST /v1/webhooks/mercado-pago | Ordem e data_id, x-request-id/x-signature, HTTP 200 de recebimento e rejeição/erro conforme origem. Tratamento fora de CORS/CSRF de usuário | PHP |
 | GET /v1/developer-materials/especialidades e /especialidades-aventureiros | format=json/xml, sessão e Plus ativo, attachment e private/no-store | PHP |
@@ -55,3 +55,9 @@ Referências da Cloudflare: [MySQL](https://developers.cloudflare.com/hyperdrive
 2. Depois de autorização de produção, manter o endereço público da API e conectar a rota ao Worker com a busca nativa inicialmente desligada. Confirmar requisições da API e a chegada do webhook no PHP antes de habilitar a busca por configuração. O PHP continua como único executor das notificações e do cron de manutenção.
 3. Para reversão imediata da busca desligar `NATIVE_SEARCH`. Para voltar todo o tráfego à origem, retirar a rota do Worker e manter o hostname público apontando ao PHP. Como esta etapa só lê dados, o retorno dispensa restaurar ou converter o banco.
 4. Em etapa futura com escrita, antes do corte provar que o PHP lê os registros do Worker. Para trocar executor de job, parar o antigo e aguardar execução em andamento antes de ativar o novo. Para trocar webhook, manter a mesma URL pública e mudar o encaminhamento uma única vez para um executor com tratamento idempotente. Ao reverter, aplicar a mesma ordem no sentido inverso. Esta etapa não muda nenhum executor.
+
+## Sessões nativas em desenvolvimento
+
+O módulo `AuthState` armazena sessões opacas e limita tentativas com Durable Objects. Com o binding `AUTH_STATE` e a chave `APP_KEY` compatível com o PHP, o Worker atende sessão, login, logout e a leitura do próprio perfil. O código preserva os hashes MD5, p2 e p3 existentes e invalida o acesso se o hash da senha mudar. Os testes automatizados cobrem o protocolo de sessão com um armazenamento simulado.
+
+O exemplo Wrangler ainda não provisiona esse binding. Para uma futura homologação isolada, a configuração do ambiente deve adicionar o binding `AUTH_STATE` para a classe `AuthState` e uma migração Durable Objects com `new_sqlite_classes: ["AuthState"]`. O cookie temporário `mdawiki_worker_session` não autentica rotas ainda atendidas pelo PHP. A ativação conjunta exige portar os fluxos autenticados restantes e testar o runtime real, a persistência e o pool no Cloudflare.
