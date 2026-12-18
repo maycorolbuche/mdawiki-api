@@ -908,6 +908,22 @@ $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
 check((int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() === 0,
     'Recalcular os vínculos não deve incluir artigos sem conteúdo.');
 
+$groupId = $group->body['data']['id'];
+$auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'id' => $groupId, 'name' => 'Líder', 'terms' => ['Especialidade', 'LD1'],
+], $csrf);
+check((int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() > 0,
+    'O grupo deve ter vínculos antes da exclusão.');
+$removedGroup = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'action' => 'delete', 'id' => $groupId,
+], $csrf);
+check($removedGroup->status === 200 && $removedGroup->body['data']['deleted'] === true
+    && (int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() === 0
+    && $auth->handle('GET', $groupRoute, [], $origin)->status === 404
+    && $auth->handle('GET', '/v1/disambiguations/LD1', [], $origin)->status === 404
+    && $auth->handle('GET', '/v1/pages/Especialidade-Teste', [], $origin)->status === 200,
+    'Excluir a desambiguação deve remover os vínculos e preservar os artigos.');
+
 $redirectPath = '/v1/pages/Origem-Redirecionamento';
 $redirectBody = ['title' => 'Origem Redirecionamento', 'source' => 'Texto da origem', 'base_version' => ''];
 $redirectCreated = $auth->handle('PUT', $redirectPath, [], $origin, $redirectBody, $csrf);
