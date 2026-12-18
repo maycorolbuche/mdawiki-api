@@ -109,6 +109,18 @@ final class Disambiguations
         return ['id' => $id, 'name' => $name, 'slug' => $slug, 'terms' => $terms];
     }
 
+    public function remove(array $body): array
+    {
+        $id = $body['id'] ?? null;
+        if ((!is_string($id) && !is_int($id)) || !preg_match('/^[1-9][0-9]*$/D', (string) $id)) {
+            throw new HttpError(422, 'invalid_disambiguation', 'Informe uma desambiguação válida.');
+        }
+        if ($this->db->run('DELETE FROM disambiguations WHERE id = ?', [$id])->rowCount() === 0) {
+            throw new HttpError(404, 'not_found', 'Desambiguação não encontrada.');
+        }
+        return ['deleted' => true];
+    }
+
     public function syncPage(int $id): void
     {
         $this->db->run('DELETE FROM disambiguation_pages WHERE page_id = ?', [$id]);

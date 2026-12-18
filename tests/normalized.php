@@ -1253,3 +1253,19 @@ $unsupportedResult = $auth->handle('POST', $missingPagesRoute, [], $origin, ['hr
 check($unsupportedResult->status === 422 && $unsupportedResult->body['error']['code'] === 'unsupported_links'
     && $auth->handle('GET', '/v1/pages/Origem-Link-Direto/editor', [], $origin)->body['data']['source'] === $ordinary,
     'Quando houver referências em outro formato, a operação deve reverter todas as edições.');
+
+$groupId = $group->body['data']['id'];
+$db->prepare('UPDATE disambiguations SET terms = ? WHERE id = ?')->execute(['["Especialidade","LD1"]', $groupId]);
+$db->prepare("INSERT INTO disambiguation_pages (disambiguation_id, page_id)
+    SELECT ?, id FROM pages WHERE slug = 'Emblema-LD1'")->execute([$groupId]);
+check((int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() > 0,
+    'O grupo deve ter vínculos antes da exclusão.');
+$removedGroup = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
+    'action' => 'delete', 'id' => $groupId,
+], $csrf, '192.0.2.14');
+check($removedGroup->status === 200 && $removedGroup->body['data']['deleted'] === true
+    && (int) $db->query('SELECT COUNT(*) FROM disambiguation_pages')->fetchColumn() === 0
+    && $auth->handle('GET', $groupRoute, [], $origin)->status === 404
+    && $auth->handle('GET', '/v1/disambiguations/LD1', [], $origin)->status === 404
+    && $auth->handle('GET', '/v1/pages/Especialidade-Teste', [], $origin)->status === 200,
+    'Excluir a desambiguação deve remover os vínculos e preservar os artigos.');

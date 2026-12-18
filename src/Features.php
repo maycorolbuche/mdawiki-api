@@ -59,7 +59,8 @@ final class Features
                     $data = NormalizedPageRepository::forPublicRequests($this->db, $this->config)->statistics();
                 } elseif ($path === '/v1/admin/disambiguations') {
                     $groups = new Disambiguations($this->db);
-                    $data = $method === 'POST' ? $groups->save($body) : $groups->list();
+                    $data = $method !== 'POST' ? $groups->list()
+                        : (($body['action'] ?? null) === 'delete' ? $groups->remove($body) : $groups->save($body));
                 } elseif ($path === '/v1/admin/images') {
                     if ($method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
                     $images = new AdminImages($this->db, $this->config);
