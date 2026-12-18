@@ -16,7 +16,7 @@ import { plusCheckout, type CheckoutEnv } from "./plus-checkout";
 import { editImage, showImage, updateAvatar } from "./image-service";
 import { adminGuard, adminImages, adminPages, adminSubscribers, adminUsers, changeUser, removePage, updateSubscriber } from "./admin-directory";
 import { auditFiles, missingImages, originalImage, previewFile, removeFile, removeMissingImage } from "./admin-files";
-import { developerExport, disambiguations, imageSuggestions, publicProfile, rebuildCatalog, saveDisambiguation, statistics } from "./wiki-read";
+import { developerExport, disambiguations, imageSuggestions, publicProfile, rebuildCatalog, removeDisambiguation, saveDisambiguation, statistics } from "./wiki-read";
 import { recordVisit } from "./visits";
 import { missingLinksAdmin, unlinkMissing } from "./missing-links";
 import { aiAllowed, aiAvailable, aiConfigured, suggestPage, type AiEnv } from "./page-ai";
@@ -313,7 +313,10 @@ export async function handle(request: Request, env: Env, backend?: SearchBackend
           if (path === "/v1/admin/subscribers") return write ? updateSubscriber(connection, body) : adminSubscribers(connection, query);
           if (path === "/v1/admin/users") return write
             ? changeUser(connection, actor, body, bucket) : adminUsers(connection, query, articleConfig.media);
-          if (path === "/v1/admin/disambiguations") return write ? saveDisambiguation(connection, body) : disambiguations(connection);
+          if (path === "/v1/admin/disambiguations") {
+            if (!write) return disambiguations(connection);
+            return body.action === "delete" ? removeDisambiguation(connection, body) : saveDisambiguation(connection, body);
+          }
           if (path === "/v1/admin/comments") {
             if (write) throw new AccountError(405, "method_not_allowed", "Método não permitido.");
             return adminComments(connection, query, actor);

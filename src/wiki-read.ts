@@ -1,4 +1,4 @@
-import type { Connection } from "mysql2/promise";
+import type { Connection, ResultSetHeader } from "mysql2/promise";
 import { decodeHTML } from "entities";
 import { caseFold } from "unicode-case-folding";
 import { AccountError } from "./account-session";
@@ -44,6 +44,16 @@ export async function disambiguations(db: Connection, slug?: string) {
   const [pages] = await pageQuery(db, `SELECT p.slug, p.title FROM disambiguation_pages d JOIN pages p ON p.id = d.page_id
     WHERE d.disambiguation_id = ? AND ${articles} ORDER BY p.title, p.id`, [group.id]);
   return { ...group, pages };
+}
+
+export async function removeDisambiguation(db: Connection, body: Body) {
+  const id = body.id;
+  if ((typeof id !== "string" && typeof id !== "number") || !/^[1-9][0-9]*$/.test(String(id))) {
+    throw new AccountError(422, "invalid_disambiguation", "Informe uma desambiguação válida.");
+  }
+  const [result] = await db.query<ResultSetHeader>("DELETE FROM disambiguations WHERE id = ?", [id]);
+  if (result.affectedRows === 0) throw new AccountError(404, "not_found", "Desambiguação não encontrada.");
+  return { deleted: true };
 }
 
 export async function saveDisambiguation(db: Connection, body: Body) {
