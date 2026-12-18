@@ -28,6 +28,16 @@ final class Disambiguations
             $identifier = '';
         }
         $group = $this->db->one('SELECT id, name, slug FROM disambiguations WHERE identifier = ?', [$identifier]);
+        $term = self::words($slug);
+        if (!$group && $identifier !== '' && $term !== '') {
+            foreach ($this->list() as $candidate) {
+                if (in_array($term, array_map(self::words(...), $candidate['terms']), true)) {
+                    unset($candidate['terms']);
+                    $group = $candidate;
+                    break;
+                }
+            }
+        }
         if (!$group) throw new HttpError(404, 'not_found', 'Desambiguação não encontrada.');
         $group['pages'] = $this->db->rows('SELECT p.slug, p.title FROM disambiguation_pages d
             JOIN pages p ON p.id = d.page_id WHERE d.disambiguation_id = ? AND ' . self::ARTICLES
