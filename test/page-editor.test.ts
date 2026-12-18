@@ -82,3 +82,21 @@ test("revises only internal image links in saved historical HTML", async () => {
     '<a class="old" href="https://mda.wiki.br/i/A%20%C3%81rvore"><img src="/old.png"></a>' +
     '<a href="https://other.example/i/Árvore">externo</a>');
 });
+
+test("resolves disambiguation aliases by the entire normalized term", async () => {
+  const { disambiguations } = await import("../src/wiki-read");
+  const db = {
+    async query(sql: string) {
+      if (sql.includes("WHERE identifier")) return [[]];
+      if (sql.includes("FROM disambiguations")) {
+        return [[{ id: 7, name: "Líder", slug: "Líder", terms: '["LD1"]' }]];
+      }
+      return [[{ slug: "Cartão-de-Líder", title: "Cartão de Líder" }]];
+    },
+  } as unknown as Connection;
+  assert.deepEqual(await disambiguations(db, "ld1"), {
+    id: 7, name: "Líder", slug: "Líder",
+    pages: [{ slug: "Cartão-de-Líder", title: "Cartão de Líder" }],
+  });
+  await assert.rejects(disambiguations(db, "LD1-Outro"), { code: "not_found" });
+});
