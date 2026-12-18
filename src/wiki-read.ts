@@ -20,16 +20,30 @@ export function normalizedWords(value: string) {
   return caseFold(value).normalize("NFD").replace(/\p{M}+/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+async function listDisambiguations(db: Connection) {
+  const [rows] = await pageQuery(db, "SELECT id, name, slug, terms FROM disambiguations ORDER BY name, id", []);
+  return rows.map(({ id, name, slug, terms }) => ({
+    id, name, slug, terms: (typeof terms === "string" ? JSON.parse(terms) : terms) as string[],
+  }));
+}
+
 export async function disambiguations(db: Connection, slug?: string) {
-  if (slug === undefined) {
-    const [rows] = await pageQuery(db, "SELECT id, name, slug, terms FROM disambiguations ORDER BY name, id", []);
-    return rows.map(row => ({ ...row, terms: typeof row.terms === "string" ? JSON.parse(row.terms) : row.terms }));
+  if (slug === undefined) return listDisambiguations(db);
+
+  const { identifier } = pageAddress(slug);
+  const [groups] = await pageQuery(db, "SELECT id, name, slug FROM disambiguations WHERE identifier = ?", [identifier]);
+  const [direct] = groups;
+  let group = direct && { id: direct.id, name: direct.name, slug: direct.slug };
+  const term = normalizedWords(slug);
+  if (!group && identifier && term) {
+    const match = (await listDisambiguations(db)).find(candidate =>
+      candidate.terms.some((entry) => normalizedWords(entry) === term));
+    if (match) group = { id: match.id, name: match.name, slug: match.slug };
   }
-  const [groups] = await pageQuery(db, "SELECT id, name, slug FROM disambiguations WHERE identifier = ?", [pageAddress(slug).identifier]);
-  if (!groups[0]) throw new AccountError(404, "not_found", "Desambiguação não encontrada.");
+  if (!group) throw new AccountError(404, "not_found", "Desambiguação não encontrada.");
   const [pages] = await pageQuery(db, `SELECT p.slug, p.title FROM disambiguation_pages d JOIN pages p ON p.id = d.page_id
-    WHERE d.disambiguation_id = ? AND ${articles} ORDER BY p.title, p.id`, [groups[0].id]);
-  return { ...groups[0], pages };
+    WHERE d.disambiguation_id = ? AND ${articles} ORDER BY p.title, p.id`, [group.id]);
+  return { ...group, pages };
 }
 
 export async function saveDisambiguation(db: Connection, body: Body) {
