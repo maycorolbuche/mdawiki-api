@@ -876,6 +876,11 @@ $groupRoute = '/v1/disambiguations/lider';
 $publicGroup = $auth->handle('GET', $groupRoute, [], $origin);
 check($publicGroup->status === 200 && in_array('EspéciAlidade-Teste', array_column($publicGroup->body['data']['pages'], 'slug'), true),
     'A página pública deve listar títulos com correspondência sem distinguir acento ou caixa.');
+$aliasGroup = $auth->handle('GET', '/v1/disambiguations/ld1', [], $origin);
+check($aliasGroup->status === 200 && $aliasGroup->body['data'] === $publicGroup->body['data'],
+    'Um termo cadastrado deve resolver a mesma desambiguação que o nome.');
+check($auth->handle('GET', '/v1/disambiguations/LD1-Outro', [], $origin)->status === 404,
+    'A busca por termo para a rota deve exigir correspondência completa.');
 check($auth->handle('GET', '/v1/pages/Especialidade-Teste', [], $origin)->body['data']['disambiguations'][0]['name'] === 'Líder',
     'O artigo deve expor o grupo para a nota abaixo do título.');
 $updatedGroup = $auth->handle('POST', '/v1/admin/disambiguations', [], $origin, [
